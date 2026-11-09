@@ -1,0 +1,52 @@
+依赖名,来源,许可证（已知/疑似）,复核状态,对本项目的风险,处置建议
+dynarmic,src/dynarmic（仓库内嵌）,0BSD / ISC 一类极宽松许可,已核实（社区仓库声明）,低,可作为参考实现或可选 CPU 后端；仍需以实际 LICENSE 复核
+boost,externals + cpmfile (eden-emulator/ext-boost),BSL-1.0,已知,低,宽松；但引入极重，建议新项目尽量零依赖或按需子库
+boost_headers,cpmfile boostorg/headers,BSL-1.0,已知,低,同上
+fmt,cpmfile,MIT,已知,低,可直接用；注意热路径禁止运行时格式化
+spdlog,cpmfile（参考实现使用）,MIT,已知,低,本项目用自研 wrinkle_log，不直接引入
+catch2,cpmfile catchorg/Catch2,BSL-1.0,已知,低,测试框架；本项目倾向 GoogleTest，需评估
+cpp-jwt,cpmfile arun11299/cpp-jwt,MIT（待复核）,疑似,低,仅网络/账户相关，可裁剪
+cubeb,cpmfile mozilla/cubeb,ISC / MIT 类（待复核）,疑似,中,音频后端候选；许可证宽松但需复核
+opus,cpmfile,BSD-3-Clause,已知,低,音频编解码，按需引入
+enet,cpmfile lsalzman/enet,MIT,已知,低,局域网联机用，可裁剪
+discord-rpc,cpmfile eden-emulator/discord-rpc,MIT,已知,低,富媒体 presence，建议做成插件而非内置
+zlib,cpmfile,Zlib,已知,低,可用
+zstd,cpmfile,BSD-3 / GPL-2 双许可（库部分 BSD）,已知,低,建议链接 BSD 授权的库部分
+lz4,cpmfile,BSD-2-Clause / GPLv2 dual,已知,低,同上
+SDL3,cpmfile,Zlib,已知,低,可选；建议抽象层后自行选用
+simpleini,cpmfile,MIT,已知,低,配置解析，可选
+nlohmann (json),cpmfile,MIT,已知,低,Trace/配置导出用
+frozen,cpmfile cesanta/frozen,Apache-2.0（待复核）,疑似,低,编译期容器/查表助手
+Vulkan-Headers,FetchContent KhronosGroup/Vulkan-Headers@2cd90f9d20df57eac214c148f3aed885372ddcfe,Apache-2.0,已知,低,ADR 0008 已批准并引入（2026-11-05）；固定 commit 经 git ls-remote 核实；仅 WRINKLE_ENABLE_VULKAN=ON / vulkan preset 拉取，默认构建零外部依赖
+Vulkan-Utility-Libraries,cpmfile,Apache-2.0,已知,低,可选（校验层）；按 ADR D2 不进发布链接
+Vulkan-Validation-Layers,cpmfile,Apache-2.0,已知,低,仅 Debug 构建（ADR D2 边界）
+VulkanMemoryAllocator,cpmfile GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator,MIT,已知,低,ADR 0008 已批准（D3=a）；R1.2 需要显存分配时引入，可选插件化
+SPIRV-Headers,cpmfile KhronosGroup/SPIRV-Headers,MIT / Khronos 条款（待复核）,疑似,低,⚠️ R1.3 引入前必须读上游 LICENSE 复核并回填本行（ADR 0008 §5.2 用户动作，尚未完成）；当前不引入
+sirit,cpmfile ReinUsesLisp/sirit,MIT / Apache（待复核）,疑似,低,⚠️ R1.3 引入前必须读上游 LICENSE 复核并回填本行（ADR 0008 §5.2 用户动作，尚未完成）；复核不通过按 D4 降级自写编码器；当前不引入
+spirv-tools,见 CMakeLists,Apache-2.0,已知,低,SPIR-V 校验/优化用
+xbyak,cpmfile herumi/xbyak,BSD-3-Clause,已知,低,x86 JIT emit 候选
+oaknut,cpmfile merryhime/oaknut,MIT（待复核）,疑似,低,ARM64 JIT emit 候选
+biscuit,cpmfile lioncash/biscuit,MIT / Apache（待复核）,疑似,低,RISC-V JIT emit 候选
+llvm-mingw,cpmfile,Apache-2.0 with LLVM-exception,已知,低,Windows 交叉工具链
+moltenvk,cpmfile KhronosGroup/MoltenVK,Apache-2.0,已知,低,macOS 兜底（本项目降级）
+libusb,cpmfile,LGPL-2.1,已知,中高,动态链接可接受；建议做成可选插件以隔离 LGPL
+quazip,cpmfile,LGPL-2.1,已知,中高,仅压缩容器用，可裁剪或用 zlib 自研替代
+gamemode,cpmfile FeralInteractive/gamemode,BSD-3-Clause,已知,低,Linux 性能提示，可选
+libadrenotools,cpmfile,Apache-2.0（待复核）,疑似,低,Android 专用，本项目暂不涉及
+linkernsbypass,cpmfile,待复核,未知,中,Android 专用；建议不使用
+lagoon,cpmfile,待复核,未知,中,用途需确认后评估
+zbic,cpmfile,待复核,未知,中,用途需确认后评估
+reshade,cpmfile crosire/reshade,非标准开源许可（待复核）,疑似,高,画质插件；本项目应以自有插件机制替代
+discord-rpc 等 UI 增强,见 CMakeLists,MIT,已知,低,降级为插件
+tzdb / nx_tzdb,cpmfile + externals,待复核,未知,中,时区数据，可延后
+ffmpeg,cpmfile FFmpeg/FFmpeg,LGPL-2.1+ 或 GPL-2+（取决于构建配置）,已知,高,**授权风险最高项**；本项目应默认关闭或以外部进程/插件隔离
+glad,externals,MIT / 公共领域条款,已知,低,GL 加载器，仅 GL 后端用
+getopt,externals,MIT / 公共领域,已知,低,Windows CLI 辅助
+FidelityFX-FSR,externals,MIT (AMD),已知,低,后处理；建议做成插件
+stb,externals,公共领域 / MIT,已知,低,纹理工具，可用
+bc_decoder,externals,MIT,已知,低,BCn 解码参考
+renderdoc,externals,MIT / 二选一 BSD,已知,低,调试用
+nx_tzdb,externals,待复核,未知,中,时区数据
+OpenSSL,cpmfile,Apache-2.0,已知,低,加解密后端候选（注意 NOTICE 义务）
+Lua / Python（脚本插件）,本项目新增,待定,待复核,低,作为插件 SDK 的一部分，不进 core 编译依赖
+gRPC（本项目新增）,本项目新增,Apache-2.0,已知,低,可选编译；做成传输层插件

@@ -1,0 +1,99 @@
+{
+  "version": 8,
+  "cmakeMinimumRequired": { "major": 3, "minor": 31, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "dev",
+      "displayName": "Development (with tests + bench)",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
+      "name": "release-thinlto",
+      "displayName": "Release with ThinLTO",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "TRUE"
+      }
+    },
+    {
+      "name": "asan",
+      "displayName": "AddressSanitizer + UBSan",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "WRINKLE_SANITIZER": "asan,ubsan" }
+    },
+    {
+      "name": "ubsan",
+      "displayName": "UndefinedBehaviorSanitizer",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "WRINKLE_SANITIZER": "ubsan" }
+    },
+    {
+      "name": "tsan",
+      "displayName": "ThreadSanitizer",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "WRINKLE_SANITIZER": "tsan" }
+    },
+    {
+      "name": "cxx23-fallback",
+      "displayName": "Force C++23 fallback path (CI gate)",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "WRINKLE_CXX_STANDARD": "23" }
+    },
+    {
+      "name": "windows-msvc",
+      "displayName": "Windows MSVC",
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
+      "name": "coverage",
+      "displayName": "GCC/Clang line coverage (-O0 -g --coverage)",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "WRINKLE_COVERAGE": "ON" }
+    },
+    {
+      "name": "vulkan",
+      "displayName": "Vulkan offscreen backend (ADR 0008, pinned headers)",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "WRINKLE_ENABLE_VULKAN": "ON" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "dev", "configurePreset": "dev" },
+    { "name": "release-thinlto", "configurePreset": "release-thinlto" },
+    { "name": "asan", "configurePreset": "asan" },
+    { "name": "ubsan", "configurePreset": "ubsan" },
+    { "name": "tsan", "configurePreset": "tsan" },
+    { "name": "cxx23-fallback", "configurePreset": "cxx23-fallback" },
+    { "name": "coverage", "configurePreset": "coverage" },
+    { "name": "vulkan", "configurePreset": "vulkan" }
+  ],
+  "testPresets": [
+    { "name": "base", "hidden": true, "output": { "outputOnFailure": true } },
+    { "name": "dev", "inherits": "base", "configurePreset": "dev" },
+    { "name": "release-thinlto", "inherits": "base", "configurePreset": "release-thinlto" },
+    { "name": "asan", "inherits": "base", "configurePreset": "asan" },
+    { "name": "tsan", "inherits": "base", "configurePreset": "tsan" },
+    { "name": "cxx23-fallback", "inherits": "base", "configurePreset": "cxx23-fallback" },
+    { "name": "windows-msvc", "inherits": "base", "configurePreset": "windows-msvc" },
+    {
+      "name": "coverage",
+      "inherits": "base",
+      "configurePreset": "coverage",
+      "filter": { "exclude": { "name": "^wrinkle_bench_" } }
+    },
+    { "name": "vulkan", "inherits": "base", "configurePreset": "vulkan" }
+  ]
+}

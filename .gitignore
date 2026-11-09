@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright 2026 Wrinkle26 Contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# ---------------------------------------------------------------- 构造产物
+build/
+out/
+compile_commands.json
+.cache/
+
+# 基准基线是"本机相关"的时序数据：不同 CPU 的绝对值不可比，
+# 提交进仓库会让其他机器产生大量伪 WARN。仓库内的事实基线以
+# README 与 docs/progress-log.md 的快照为准。
+bench/baseline.json
+
+# ---------------------------------------------------------------- 参考源码（只读、绝不入库）
+# 参考实现源码一律不入库：既不污染 MIT/Apache 主体，
+# 也不给 GPL 代码任何被误编译进可执行体的机会。
+third_party/reference/
+third_party/libs/
+
+# ---------------------------------------------------------------- 禁止入库的实体资产
+# 密钥、固件、游戏镜像及衍生数据 —— 见 docs/feasibility.md §7.2
+*.keys
+*.prodinfo
+*.nsp
+*.xci
+*.nca
+*.ncz
+*.romfs
+*.xcz
+*.pfs0
+*.hfs0
+
+# ---------------------------------------------------------------- IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,21 @@
+version = "1.0"
+
+# ---------------------------------------------------------------------------
+# Wrinkle26 采用 REUSE 做逐文件/逐目录许可标注（沿用参考实现里已经验证有效的做法）。
+# 主许可：MIT OR Apache-2.0
+# ---------------------------------------------------------------------------
+[[annotations]]
+path = ["include/**", "src/**", "cmake/**", "CMakeLists.txt", "CMakePresets.json",
+        "tests/**", "bench/**", "scripts/**", "docs/**", ".github/**",
+        "README.md", "NOTICE.md", ".gitignore"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright 2026 Wrinkle26 Contributors"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# 参考实现源码：明示为 GPL，且被 .gitignore 排除、不参与任何构建。
+# 它存在的唯一用途是工程分析（docs/yuzu-analysis.md）。
+[[annotations]]
+path = "third_party/reference/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright 2014 Citra Emulator Project / yuzu contributors / Eden Emulator Project"
+SPDX-License-Identifier = "GPL-3.0-or-later"
