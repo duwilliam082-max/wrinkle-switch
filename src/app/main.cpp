@@ -91,6 +91,7 @@ class NullRenderBackend final : public IRenderBackend {
 public:
     Status submit(RenderPassView) noexcept final { ++submits; return {}; }
     Status present(u64) noexcept final { ++presents; return {}; }
+    [[nodiscard]] bool supports(rhi::Layout) const noexcept final { return true; }  // 测试替身：全能力
     [[nodiscard]] std::string_view backend_name() const noexcept final { return "null"; }
 
     [[nodiscard]] u64 submit_count() const noexcept { return submits; }

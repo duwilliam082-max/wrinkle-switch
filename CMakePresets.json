@@ -65,7 +65,7 @@
     },
     {
       "name": "vulkan",
-      "displayName": "Vulkan offscreen backend (ADR 0008, pinned headers)",
+      "displayName": "Vulkan offscreen backend (ADR 0008, pinned headers; first configure needs network)",
       "inherits": "base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "WRINKLE_ENABLE_VULKAN": "ON" }
     }

@@ -10,6 +10,7 @@
 
 #include "core/interface/result.hpp"
 #include "core/interface/types.hpp"
+#include "rhi/rhi.hpp"
 
 namespace wrinkle {
 
@@ -73,8 +74,21 @@ struct IRenderBackend {
     IRenderBackend& operator=(const IRenderBackend&) = delete;
     virtual ~IRenderBackend() = default;
 
+    /// 契约（P2-8）：`pass.commands` 指向的存储仅在本次调用期间有效；实现必须
+    /// 同步消费完毕，不得保存指针或延迟读取（异步后端需在返回前立即拷贝所需
+    /// 内容——`gpu.cpp` 传入的是跨帧复用的 `pass_buffer_.data()`，延迟读取会在
+    /// 下一帧被覆写后悬垂）。详见 docs/adr/0009。
     virtual Status submit(RenderPassView pass) noexcept = 0;
     virtual Status present(u64 frame_id) noexcept = 0;
+
+    /// 能力查询（W1）：本后端能否**正确执行**含指定 Layout 的命令（不是
+    /// "接受后静默降级"）。返回 false 时调用方必须在提交前早失败，不得把
+    /// 命令流送进后端再等执行期 Unsupported —— 否则同一命令流在两后端上
+    /// 一个成功、一个失败，与 RHI 抽象承诺冲突。
+    /// 约束：仅表达**能力集合**；数值等价仍由双后端黄金用例保证。
+    /// 新增 Layout 取值时，所有实现必须显式更新本查询（编译期 pure virtual
+    /// 迫使改动落地）。详见 docs/adr/0008 §12。
+    [[nodiscard]] virtual bool supports(rhi::Layout layout) const noexcept = 0;
     [[nodiscard]] virtual std::string_view backend_name() const noexcept = 0;
 };
 

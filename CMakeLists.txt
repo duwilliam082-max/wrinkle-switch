@@ -76,6 +76,25 @@ if(WRINKLE_ENABLE_VULKAN)
         message(FATAL_ERROR "[wrinkle] WRINKLE_ENABLE_VULKAN requires WRINKLE_VULKAN_HEADERS_TAG "
                             "(pinned upstream commit; verify with git ls-remote --tags first)")
     endif()
+    # P1-8 供应链确定性 / 离线构建：
+    # 设置 FETCHCONTENT_SOURCE_DIR_VULKAN_HEADERS 指向**与该固定 commit 一致**的本地
+    # 源码树即可完全跳过网络（CI 断网、隔离网络、可复现构建）。调用方负责内容一致性；
+    # 这里校验目录形态，避免拼写错误导致静默使用别的头。
+    # 注意：FetchContent 会把该 cache 变量预声明为**空值**，因此必须判非空，
+    # 不能用 if(DEFINED ...)，否则常规联网配置会被误判为离线覆盖而失败。
+    if(NOT "${FETCHCONTENT_SOURCE_DIR_VULKAN_HEADERS}" STREQUAL "")
+        if(NOT EXISTS "${FETCHCONTENT_SOURCE_DIR_VULKAN_HEADERS}/include/vulkan/vulkan_core.h")
+            message(FATAL_ERROR "[wrinkle] FETCHCONTENT_SOURCE_DIR_VULKAN_HEADERS points to an "
+                                "incomplete Vulkan-Headers tree: "
+                                "${FETCHCONTENT_SOURCE_DIR_VULKAN_HEADERS}")
+        endif()
+        message(STATUS "[wrinkle] Vulkan-Headers offline override: "
+                       "${FETCHCONTENT_SOURCE_DIR_VULKAN_HEADERS} (network fetch skipped)")
+    else()
+        message(STATUS "[wrinkle] Vulkan-Headers: first configure fetches GitHub "
+                       "(GIT_TAG ${WRINKLE_VULKAN_HEADERS_TAG}); for offline builds set "
+                       "FETCHCONTENT_SOURCE_DIR_VULKAN_HEADERS to a matching source tree")
+    endif()
     include(FetchContent)
     FetchContent_Declare(vulkan_headers
             GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
@@ -213,7 +232,8 @@ if(WRINKLE_ENABLE_VULKAN)
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
     target_link_libraries(wrinkle_render_vk PUBLIC wrinkle_gpu wrinkle_rhi
-            wrinkle_blit_sampler wrinkle_draw_raster wrinkle_core_interface Vulkan::Headers
+            wrinkle_blit_sampler wrinkle_draw_raster wrinkle_vulkan_probe
+            wrinkle_core_interface Vulkan::Headers
             wrinkle_warnings ${CMAKE_DL_LIBS})
     target_compile_definitions(wrinkle_render_vk PUBLIC WRINKLE_HAS_VULKAN=1)
 endif()

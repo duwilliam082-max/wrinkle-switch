@@ -63,7 +63,7 @@ struct OpcodeEntry {
     u64 value;
 };
 
-constexpr OpcodeEntry make_opcode_entry(const RawOpcodeEntry& raw) noexcept {
+constexpr OpcodeEntry make_opcode_entry(const RawOpcodeEntry& raw) {
     u64 mask = 0;
     u64 value = 0;
     u64 bit = 1ULL << 63;
@@ -79,7 +79,11 @@ constexpr OpcodeEntry make_opcode_entry(const RawOpcodeEntry& raw) noexcept {
         case '-':
             break;
         default:
-            break;  // consteval 构建上下文中不出现；运行期防御性忽略
+            // P2-5：模式串只允许 '0' / '1' / '-'。写错一个字符会静默缩小 mask
+            //（匹配范围变宽）→ 误译码且极难定位；consteval 求值中 throw 即
+            // **编译期失败**（扩表到数百条时的防呆）。去掉 noexcept：运行期
+            // 被调用时抛出异常，而不是 terminate。
+            throw "shader: invalid opcode pattern character";
         }
         bit >>= 1;
     }

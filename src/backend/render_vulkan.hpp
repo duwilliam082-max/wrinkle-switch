@@ -11,6 +11,11 @@
 // v0 形态（诚实边界）：
 //   * Clear：经传输队列 vkCmdFillBuffer 在真实 GPU 上按 u32 填充，再映射读回、
 //     按 dst.pitch 逐行写回 gpu::Memory——**整数路径**，与软件后端逐位一致；
+//     绑定 zeta 时（P1-6）深度表面（Z32F 紧凑）同样 GPU fill + 一次回写，
+//     与软件后端 fill32 同值 → 双后端零分叉；
+//   * initialize() 前置健康探测（P1-10）：零依赖 probe 先确认 loader/instance/
+//     物理设备可用，失败返回 Unsupported 供调用方降级；**防不住 vkCreateDevice
+//     内部的驱动级崩溃**（进程级，见 remediation-plan §3 P1-10）；
 //   * Blit（Pitch→Pitch，RGBA8）：最近邻采样按 RHI 契约在 CPU 侧组装 staging buffer，
 //     真实 GPU 执行 vkCmdCopyBuffer 后映射读回写回显存——整数路径逐位一致；
 //     BlockLinear 布局显式 Unsupported（v0 边界）；
@@ -47,6 +52,11 @@ public:
 
     Status submit(RenderPassView pass) noexcept final;
     Status present(u64 frame_id) noexcept final;
+    /// v0 能力边界（W1）：仅 Pitch/RGBA8；BlockLinear 需 M-A2 的 VkImage 布局
+    /// 路径，当前显式拒绝（由 Gpu 提交前协商早失败，见 ADR 0008 §12）。
+    [[nodiscard]] bool supports(rhi::Layout layout) const noexcept final {
+        return layout == rhi::Layout::Pitch;
+    }
     [[nodiscard]] std::string_view backend_name() const noexcept final { return "vulkan"; }
 
     // ---- 观测 ----

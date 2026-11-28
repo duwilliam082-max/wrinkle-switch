@@ -29,14 +29,14 @@ python   : 3.14.7
 
 ## 基线数字
 
-**总体：3448 / 4082 行 = 84.47%**
+**总体：3502 / 4083 行 = 85.77%**
 
 | 模块 | 已覆盖 | 可执行行 | 覆盖率 |
 |---|---:|---:|---:|
 | `app` | 405 | 522 | 77.59% |
 | `backend` | 537 | 669 | 80.27% |
 | `core/cpu` | 355 | 433 | 81.99% |
-| `core/gpu` | 822 | 958 | 85.80% |
+| `core/gpu` | 876 | 959 | 91.35% |
 | `core/hle` | 14 | 18 | 77.78% |
 | `core/interface` | 17 | 17 | 100.00% |
 | `core/kernel` | 573 | 642 | 89.25% |
@@ -57,11 +57,11 @@ python   : 3.14.7
 | `src/core/log/log.hpp` | 3 | 6 | 50.00% |
 | `src/core/cpu/fixture.cpp` | 64 | 116 | 55.17% |
 | `src/core/cpu/cpu.hpp` | 8 | 14 | 57.14% |
-| `src/core/gpu/macro_interpreter.hpp` | 158 | 243 | 65.02% |
 | `src/core/loader/nro_program.cpp` | 70 | 103 | 67.96% |
 | `src/core/memory/linear_memory.hpp` | 33 | 48 | 68.75% |
 | `src/backend/render_software.hpp` | 3 | 4 | 75.00% |
 | `src/app/main.cpp` | 405 | 522 | 77.59% |
+| `src/backend/render_software.cpp` | 347 | 447 | 77.63% |
 
 ## 门禁与维护
 

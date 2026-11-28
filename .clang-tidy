@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright 2026 Wrinkle26 Contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# P1-4b：clang-tidy 最小集（只开高信噪比检查）。依赖 compile_commands.json
+# （CMakePresets base 的 CMAKE_EXPORT_COMPILE_COMMANDS=ON 已生成于各 build 目录）。
+#
+# 诚实边界：本机无 clang-tidy，本文件**只固化配置、未实测运行**；接入 CI 运行属
+# 后续刀（见 docs/remediation-plan.md §11.4）。首版不设 WarningsAsErrors。
+---
+Checks: >
+  -*,
+  bugprone-*,
+  modernize-use-nullptr,
+  performance-*
+WarningsAsErrors: ''
+HeaderFilterRegex: 'src/.*'

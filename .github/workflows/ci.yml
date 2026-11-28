@@ -36,11 +36,76 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }} --output-on-failure
 
+  coverage:
+    name: line coverage gate (>=84%)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      # coverage.py 自带 configure -> build -> unit tests + smoke + probe
+      # -> gcov 汇总 -> --min 门禁；不再重复调用 cmake/ctest，避免二次构建。
+      # 阈值 84 与 docs/r-line-backend-spec.md §5.1 的「覆盖率不回退」一致。
+      - name: Line coverage (full run + gate)
+        run: python scripts/coverage.py --min 84
+
+  acceptance:
+    name: dev-check (bench budgets + compliance)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      # dev-check.py 自带 configure -> build -> ctest -> smoke -> bench 硬预算
+      # (try_resolve_fast <= 3ns / cpu_dispatch_loop <= 50ns) -> 双合规门禁。
+      - name: One-click acceptance
+        run: python scripts/dev-check.py
+
+  vulkan-compile:
+    name: vulkan preset (compile + offline tests; device path opt-in)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      # P1-9 CI 分层：本 job 验证"固定 commit 依赖引入（P1-8，需联网）+ 编译 +
+      # 无设备测试"。真实 GPU 设备测试保持 opt-in（WRINKLE_VULKAN_DEVICE_TESTS=1），
+      # CI 无 GPU 时 SKIP——SKIP 不计为通过真实 GPU 路径。
+      - name: Configure
+        run: cmake --preset vulkan
+
+      - name: Build
+        run: cmake --build --preset vulkan
+
+      - name: Test (offline contract; device path SKIP without GPU)
+        run: ctest --preset vulkan --output-on-failure
+
   compliance:
     name: license + asset gates
     runs-on: ubuntu-latest
     steps:
+      # 审计 P1-1 修复：format gate 需要 base sha 对象；shallow clone（depth=1）
+      # 下 PR base / push before 可能不在本地，导致 diff 失败、门禁空转。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -51,6 +116,19 @@ jobs:
 
       - name: Asset scan (keys / firmware / embedded tables)
         run: python scripts/scan-assets.py .
+
+      # P1-3：模块单向依赖门禁（零依赖，纯文本扫描 + 白名单例外）。
+      - name: Architecture gate (module dependency direction)
+        run: python scripts/check-arch.py .
+
+      # P1-4a：只检查改动文件的 clang-format 门禁（禁止全仓 reformat）。
+      # 固定版本保证规则可复现；安装失败时 check-format.py --require-tool 必须红。
+      - name: Install clang-format (pinned)
+        run: python -m pip install clang-format==18.1.8
+
+      - name: clang-format gate (changed files only)
+        # 末级 fallback 用 HEAD^ 而非 HEAD：与 HEAD 比对永远为空 = 门禁空转。
+        run: python scripts/check-format.py --require-tool --base "${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}"
 
       - name: REUSE lint
         uses: fsfe/reuse-action@v4

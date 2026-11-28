@@ -237,7 +237,9 @@ Result<rhi::Command> Maxwell3D::build_draw_() noexcept {
     }
     const u32 width = regs_[maxwell::kRegRt0Width];
     const u32 height = regs_[maxwell::kRegRt0Height];
-    if (width == 0 || height == 0) {
+    // P2-4：width 为 guest 可控 u32；pitch = width*4 若用 u32 乘法，width=0x40000000
+    // 时回绕为 0 并把错误 pitch 写进命令。先升 u64 校验不超出 u32 再赋值。
+    if (width == 0 || height == 0 || static_cast<u64>(width) * 4u > 0xFFFFFFFFull) {
         return std::unexpected(
             make_error(StatusCode::InvalidArgument, "maxwell_3d: render target geometry invalid"));
     }
@@ -354,7 +356,7 @@ Result<rhi::Command> Maxwell3D::build_draw_() noexcept {
         (static_cast<u64>(regs_[maxwell::kRegRt0AddrUpper]) << 32) | regs_[maxwell::kRegRt0AddrLower];
     command.dst.width = width;
     command.dst.height = height;
-    command.dst.pitch = width * 4u;
+    command.dst.pitch = static_cast<u32>(static_cast<u64>(width) * 4u);  // P2-4：已证不溢出
     command.dst.format = rhi::Format::Rgba8Unorm;
     command.dst.layout = rhi::Layout::Pitch;
     command.draw.vertex_addr = (static_cast<u64>(regs_[maxwell::kRegVertexStream0AddrUpper]) << 32) |

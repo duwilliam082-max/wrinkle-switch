@@ -445,6 +445,13 @@ void test_vulkan_backend_offline() {
     WRINKLE_CHECK(backend.present(1).has_value());
     WRINKLE_CHECK_EQ(backend.present_count(), 1u);
     WRINKLE_CHECK_EQ(backend.draw_count(), 0u);
+    // W1 能力矩阵固定：Vulkan v0 仅 Pitch；软件后端双布局（防复发）。
+    WRINKLE_CHECK(backend.supports(rhi::Layout::Pitch));
+    WRINKLE_CHECK(!backend.supports(rhi::Layout::BlockLinear));
+    gpu::Memory software_memory;
+    render::SoftwareBackend software{software_memory};
+    WRINKLE_CHECK(software.supports(rhi::Layout::Pitch));
+    WRINKLE_CHECK(software.supports(rhi::Layout::BlockLinear));
 }
 
 // ---- M-A3：DrawTriangles（三命令全覆盖）----
@@ -555,6 +562,110 @@ void test_vulkan_draw_validation() {
     WRINKLE_CHECK_EQ(code_of_status(vulkan.submit(bad_pass)), StatusCode::InvalidArgument);
 }
 
+// ---- P1-6：绑定 zeta 的 Clear（深度清除分叉闭合）----
+
+constexpr u64 kZetaAddr = 0x380000;  // 避开 kSurfaceAddr / kSrcAddr / kDrawVertsAddr
+constexpr u32 kZetaWidth = 8;
+constexpr u32 kZetaHeight = 4;
+constexpr u32 kZetaFill = 0x3F800000u;  // 1.0f 的位型（与软件后端 fill32 同值）
+
+/// 绑定 zeta 的 Clear：双后端颜色表面 + zeta 区域**逐位一致**（P1-6 闭合证据）。
+void test_vulkan_clear_with_zeta() {
+    gpu::Memory software_memory;
+    gpu::Memory vulkan_memory;
+    const std::vector<std::byte> color_noise(kPitch * kHeight, std::byte{0x5A});
+    const std::vector<std::byte> zeta_noise(kZetaWidth * kZetaHeight * 4, std::byte{0x24});
+    for (gpu::Memory* memory : {&software_memory, &vulkan_memory}) {
+        WRINKLE_CHECK(memory->write(kSurfaceAddr, color_noise).has_value());
+        WRINKLE_CHECK(memory->write(kZetaAddr, zeta_noise).has_value());
+    }
+    render::SoftwareBackend software{software_memory};
+    render::VulkanBackend vulkan{vulkan_memory};
+    if (!vulkan.initialize().has_value()) {
+        std::printf("[SKIP] vulkan backend unavailable (zeta suite)\n");
+        return;
+    }
+    rhi::Command clear = make_clear();
+    clear.depth.addr = kZetaAddr;
+    clear.depth.width = kZetaWidth;
+    clear.depth.height = kZetaHeight;
+    clear.depth_clear = 1.0f;
+    RenderPassView pass{};
+    pass.command_count = 1;
+    pass.commands = &clear;
+    WRINKLE_CHECK(software.submit(pass).has_value());
+    WRINKLE_CHECK(vulkan.submit(pass).has_value());
+
+    // zeta 区域哈希逐位一致 + 首/末 u32 = 1.0f 位型（底噪 0x24 已被覆盖）。
+    const u64 zeta_span = static_cast<u64>(kZetaWidth) * kZetaHeight * 4u;
+    const auto lhs_z = software_memory.hash(kZetaAddr, zeta_span);
+    const auto rhs_z = vulkan_memory.hash(kZetaAddr, zeta_span);
+    WRINKLE_CHECK(lhs_z.has_value());
+    WRINKLE_CHECK(rhs_z.has_value());
+    WRINKLE_CHECK_EQ(*rhs_z, *lhs_z);
+    WRINKLE_CHECK_EQ(vulkan_memory.read32(kZetaAddr).value_or(0), kZetaFill);
+    WRINKLE_CHECK_EQ(vulkan_memory.read32(kZetaAddr + zeta_span - 4).value_or(0), kZetaFill);
+    // 颜色表面同样逐位一致。
+    const auto lhs_c = software_memory.hash(kSurfaceAddr, kPitch * kHeight);
+    const auto rhs_c = vulkan_memory.hash(kSurfaceAddr, kPitch * kHeight);
+    WRINKLE_CHECK(lhs_c.has_value());
+    WRINKLE_CHECK(rhs_c.has_value());
+    WRINKLE_CHECK_EQ(*rhs_c, *lhs_c);
+    WRINKLE_CHECK_EQ(vulkan.clear_count(), 1u);
+    std::printf("[PASS] vulkan clear+zeta vs software: zeta hash=0x%016llX\n",
+                static_cast<unsigned long long>(*rhs_z));
+}
+
+/// P1-6 校验面：坏 depth 几何 / 越界 —— 两后端**错误码一致**且显存不被半执行
+/// （Vulkan 与软件后端同序：zeta 先行，失败则颜色不清）。
+void test_vulkan_clear_zeta_validation() {
+    gpu::Memory software_memory;
+    gpu::Memory vulkan_memory;
+    const std::vector<std::byte> noise(kPitch * kHeight, std::byte{0x5A});
+    for (gpu::Memory* memory : {&software_memory, &vulkan_memory}) {
+        WRINKLE_CHECK(memory->write(kSurfaceAddr, noise).has_value());
+    }
+    render::SoftwareBackend software{software_memory};
+    render::VulkanBackend vulkan{vulkan_memory};
+    if (!vulkan.initialize().has_value()) {
+        std::printf("[SKIP] vulkan backend unavailable (zeta validation)\n");
+        return;
+    }
+    auto expect_both = [&](const rhi::Command& command, StatusCode want) {
+        RenderPassView pass{};
+        pass.command_count = 1;
+        pass.commands = &command;
+        WRINKLE_CHECK_EQ(code_of_status(software.submit(pass)), want);
+        WRINKLE_CHECK_EQ(code_of_status(vulkan.submit(pass)), want);
+        // 执行顺序一致（非原子）：zeta 失败 → 颜色未清，两后端颜色表面都保持底噪。
+        WRINKLE_CHECK_EQ(software_memory.read32(kSurfaceAddr).value_or(0), 0x5A5A5A5Au);
+        WRINKLE_CHECK_EQ(vulkan_memory.read32(kSurfaceAddr).value_or(0), 0x5A5A5A5Au);
+    };
+    rhi::Command zero = make_clear();
+    zero.depth.addr = kZetaAddr;
+    zero.depth.width = 0;
+    zero.depth.height = kZetaHeight;
+    expect_both(zero, StatusCode::InvalidArgument);
+
+    rhi::Command out_of_range = make_clear();
+    out_of_range.depth.addr = software_memory.size() - 8;  // 8×4×4 字节越出 4 MiB
+    out_of_range.depth.width = kZetaWidth;
+    out_of_range.depth.height = kZetaHeight;
+    expect_both(out_of_range, StatusCode::OutOfRange);
+
+    // 审计 P2-1：width=height=0xFFFFFFFF 时 u32×u32×4 约 2^66 会回绕 u64；
+    // 前置校验必须拒绝且不使用回绕值。软件后端无同类前置校验（由 4 MiB
+    // check_range 兜底，错误码不同），此处只钉死 Vulkan 侧契约。
+    rhi::Command huge = make_clear();
+    huge.depth.addr = kZetaAddr;
+    huge.depth.width = 0xFFFFFFFFu;
+    huge.depth.height = 0xFFFFFFFFu;
+    RenderPassView huge_pass{};
+    huge_pass.command_count = 1;
+    huge_pass.commands = &huge;
+    WRINKLE_CHECK_EQ(code_of_status(vulkan.submit(huge_pass)), StatusCode::InvalidArgument);
+}
+
 }  // namespace
 
 int run_vulkan_backend_suite() {
@@ -572,6 +683,8 @@ int run_vulkan_backend_suite() {
     test_vulkan_blit_boundaries();
     test_vulkan_draw_matches_software();
     test_vulkan_draw_validation();
+    test_vulkan_clear_with_zeta();
+    test_vulkan_clear_zeta_validation();
     return wrinkle::test::failure_counter();
 }
 

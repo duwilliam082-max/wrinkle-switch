@@ -304,6 +304,87 @@
 - **验收（零失败）**：`python scripts/dev-check.py --with-vulkan` → **ALL PASS (FAIL=0 WARN=0 SKIP=0)**，退出 0；四预设 `dev` 5/5 / `cxx23-fallback` 5/5 / `coverage` 1/1 / `vulkan` 5/5，全部 0 警告构建；opt-in 真实设备测试退出 0；行覆盖 **3448/4082 = 84.47%**（`--min 84` 通过，较上刀 84.36% 上升）；CPU 门禁 15/15 类 / 74 fixture；冒烟九指标双跑逐位一致；`scan-assets` 0 findings / `check-licenses` 0 失败；改动文件 0 lint。
 - **诚实边界**：R1.2 三命令虽全覆盖，形态仍是"CPU 准备 staging + GPU 传输/读回"，**不声称 GPU 光栅化**；`depth_test`、`BlockLinear`、VkImage 全布局、浮点容差门禁、CI 真实运行、两项上游 LICENSE 复核仍未完成/未验证（见 `docs/r-line-backend-spec.md` §8）。**下一刀 = M-A2**（VkImage 图形管线 / GPU 光栅化 / zeta 回传）或 M-B（CI 集成）。
 
+## 近期变更（2026-11-09 · 第 0 刀 P1-7 VCS 基线 + 第 1 刀 P0-1 MME 移位 UB，零资产）
+
+- **触发**：用户审阅完善版清单后选择选项 A —— 先建立 VCS 基线，再执行 P0-1。
+- **第 0 刀（P1-7 基础）**：核对 `.gitignore` 覆盖面（`build/`、`third_party/reference/`、`bench/baseline.json`、资产后缀、IDE/OS，`git check-ignore -v` 三项实测命中）→ `git init` → 基线提交 **`727096c`**（135 文件 / 23,564 insertions，提交后工作区干净）。git 身份已配置（`duwilliam082-max`），**未修改任何 git 配置**；`build/`、`reference/`、二进制/资产混入数均为 0。**遗留**：CI 的 `actions/checkout` / REUSE lint、远程仓库与分支策略未验证；两条 LF→CRLF 提示为 Windows 行尾转换（无害）。
+- **第 1 刀（P0-1）**：`macro_interpreter.hpp` 的 `ExtractShiftLeftImmediate` / `ExtractShiftLeftRegister` 把 guest 可控寄存器值加 `& 31u`，消除 u32 移位 ≥32 的 UB；与 x86 既有行为一致 → 帧哈希锚点不变。核对 `bf_src_bit`/`bf_dst_bit`/`bf_size` 均为 5 位编码字段（≤31），确认 `ExtractInsert` 无同类 UB，**修复范围恰为两处、未扩大**。
+- **测试**：`test_gpu.cpp` 新增编码 helper（与 `Opcode` 抽取器 `static_assert` 互锁）+ C0(4)/C1(32)/C2(40)/C3(`0xFFFFFFFF`) × 两个变体 = 8 条黄金；为达成单文件 ≥80% 判据又补 `test_macro_alu_operations`（SubBorrow/Xor/And/AndNot/Nand）、`test_macro_extract_insert`、`test_macro_read_operation`（含越界错误路径）。所有硬编码黄金均由编译期表达式验证，杜绝手算错误。
+- **覆盖达标**：单文件 `macro_interpreter.hpp` **158/243 = 65.02% → 207/243 = 85.19%**；整体 3448/4082 = 84.47% → **3497/4082 = 85.67%**（`--min 84` 通过）。
+- **验收（零失败）**：`python scripts/dev-check.py --with-vulkan` → **ALL PASS (FAIL=0 WARN=0 SKIP=0)**，退出 0；四预设 `dev` 5/5 / `cxx23-fallback` 5/5 / `coverage` 1/1 / `vulkan` 5/5（全 0 警告构建）；冒烟九指标双跑逐位一致（`m3 macro value = 0x00000025` 保持）；CPU 门禁 15/15 类 / 74 fixture；`scan-assets` 0 findings / `check-licenses` 0 失败；改动文件 0 lint。
+- **诚实边界**：① 本机 x86 对 `shift ≥ 32` 原本即"取低 5 位"，修复前后行为相同——新用例的价值是钉死语义契约、提升单文件覆盖、让 CI UBSan 可检出 UB，**不是**用本机输出区分修复前后；UB 消除是代码级事实（`& 31u`）。② P0-1 判据 ④「UBSan 无 `shift exponent`」因本机 `WRINKLE_SUPPORTS_UBSAN` Failed **未验证**，转 CI 依赖（P1-1/P1-2 后）。③ 真实 MME 对 ≥32 的语义是否为"结果置 0"未核对。④ P0-1 改动**未提交**（用户仅明确授权基线提交），保留在工作区供 `git diff` 审计。
+- **文档同步**：`docs/remediation-plan.md`（§0.2 状态、§0.3 补注、§1.4/§6/§7 口径、新增 §11 执行记录）+ brain 副本；`docs/coverage-baseline.md` 由 `coverage.py --update-baseline` 重生成（未手改数字）。
+
+## 近期变更（2026-11-14 · 第 2 刀 P1-1 / P1-2 / P1-8：CI 守门与供应链，零资产）
+
+- **触发与状态核对**：用户「继续」。上一轮被中断在核对阶段，先核实磁盘：仅基线提交 `727096c`、第 1 刀 5 个改动文件在工作区、第 2 刀**零改动落盘**、四预设 ctest 全绿，再按 §7 开刀。
+- **P1-1 覆盖率进 CI**：`.github/workflows/ci.yml` 新增 `coverage` job —— 单步 `python scripts/coverage.py --min 84`（脚本自带 configure→build→单测+smoke+probe→gcov 汇总→门禁，job 内**不重复** cmake/ctest）；阈值统一为 **84**（与 `r-line-backend-spec.md` §5.1 一致，消除原稿 80/84 冲突）；`timeout-minutes: 20` + setup-python 3.12 + ninja。
+- **P1-2 验收进 CI**：新增 `acceptance` job —— 单步 `python scripts/dev-check.py`（ctest + 冒烟 + 4 bench + 2 项硬预算 + 双合规）；同样显式超时。Linux 兼容性核对：`find_exe` 先试无后缀、`summarise` 遇 FAIL 返回 1、`coverage.py` 的 smoke/probe 均有 `.exe` 回退。
+- **P1-8 供应链**：`CMakeLists.txt` 增离线覆盖守卫（`FETCHCONTENT_SOURCE_DIR_VULKAN_HEADERS` 非空才生效、校验 `include/vulkan/vulkan_core.h`、不完整即 `FATAL_ERROR`）；`CMakePresets.json` 的 `vulkan` displayName 明示首次配置需联网；ADR 0008 新增 §11（固定 commit、LICENSE 结论绑定、离线用法、CI 超时、依赖计数仍为 1）。本机验证缓存源码树 `git rev-parse HEAD` = `2cd90f9d20df57eac214c148f3aed885372ddcfe`。
+- **本机等价验收（含负向，CI 每条命令都实跑）**：`coverage.py --min 84` 退出 0 / `--min 95` 退出 1；`dev-check.py` 退出 0（ALL PASS）/ 注入不可能硬预算 `1e-9` 退出 1（`[FAIL] bench.try_resolve_fast`）；PyYAML 解析 jobs = `build-test / coverage / acceptance / compliance`；离线守卫三分支（非空完整→退出 0 且 `network fetch skipped`、非空不完整→退出 1 且明确报错、空值→退出 0 且打印联网提示）全通过。
+- **过程中暴露并修复的真实回归**：初版守卫用 `if(DEFINED ...)`，而 FetchContent 会把该 cache 变量**预声明为空值**，导致 `cmake --preset vulkan` 被误判为离线覆盖而 `FATAL_ERROR`（`dev-check --with-vulkan` 一度 `HAS FAILURES`）。根因经 `build/vulkan/CMakeCache.txt` 的 `FETCHCONTENT_SOURCE_DIR_VULKAN_HEADERS:PATH=` 定位，改判非空后恢复全绿。**未掩盖失败**。另：负向验证的 `importlib` 导入使被跟踪的 `scripts/__pycache__/*.pyc` 产生二进制 diff，已恢复基线内容，本刀不留无关改动。
+- **全量零失败**：`python scripts/dev-check.py --with-vulkan` → **ALL PASS (FAIL=0 WARN=0 SKIP=0)**，退出 0；四预设 `dev` 5/5 / `cxx23-fallback` 5/5 / `coverage` 1/1 / `vulkan` 5/5；行覆盖 3497/4082 = 85.67%（`--min 84`）；CPU 15/15 类 / 74 fixture；冒烟九指标双跑一致；`scan-assets` 0 findings / `check-licenses` 0 失败；临时 build 目录全部清理。
+- **诚实边界**：① **CI 真实运行未验证**——本机只跑等价命令；GitHub runner、分支保护「必需检查」、Linux `gcov`/GCC 版本与 JSON 字段、GitHub 网络均未实测（属 P1-9 / M-B）。② `vulkan` preset 仍未进 CI matrix（P1-9）。③ P1-5 两项上游 LICENSE 复核仍是用户动作，未虚构结论。④ 新发现：基线提交误纳入 `scripts/__pycache__/dev-check.cpython-314.pyc` 且 `.gitignore` 未排除，本刀仅恢复内容、未擅自删除，建议后续 `git rm --cached` + 忽略规则。⑤ 本刀改动未提交，保留在工作区供 `git diff` 审计。
+- **文档同步**：`docs/remediation-plan.md`（§0.2 三行状态、§0.3 第 12 条、§3 状态行、§7 第 2 刀、新增 §11.3 执行记录）+ brain 副本；ADR 0008 §11。
+
+## 近期变更（2026-11-17 · 第 3 刀 P1-3 / P1-4：架构门禁 + format/tidy 最小集，零资产）
+
+- **触发与状态核对**：用户「继续」。跨 3 天先核实磁盘：git 仍仅基线 `727096c`、9 个改动文件未提交、四预设 ctest 全绿；**本机无任何 clang-format/clang-tidy 来源**（MSYS2 / VS 自带 / pip / LLVM 独立安装均探测为无）——据此为 P1-4 定下诚实分层：配置与脚本落地、本机验证降级路径、实查路径交 CI。
+- **P1-3 架构门禁（本刀主交付，已关闭）**：新增 `scripts/check-arch.py`——4 条 include 单向依赖规则（kernel 不得依赖 cpu/backend/shader、gpu 不得依赖 kernel/backend、shader 不得依赖 gpu/kernel/backend、core 全域不得依赖 backend）+ 任何 `CMakeLists.txt` 禁引 `third_party/reference`；**白名单精确到 文件×具体 include**（`thread.hpp→core/cpu/registers.hpp` 纯 POD、`gpu.hpp→core/kernel/trace.hpp` 独立 wrinkle_trace 库，两例均与清单 §3 P1-3 事实核对一致）；违规输出 `文件:行号 + 违反规则`。**负向验证（清单硬要求）**：临时注入 `#include "backend/render_software.hpp"` 到 `gpu.cpp` → 退出 1、定位 `gpu.cpp:4`、双规则同时命中；自动恢复后退出 0 且 `git diff` 无损。已接入 CI compliance job。
+- **P1-4 format/tidy 最小集（进行中）**：落地 `.clang-format`（LLVM/4 空格/100 列，注释明示**禁止全仓 reformat**）、`.clang-tidy`（最小集，标注未实测）、`scripts/check-format.py`——改动文件 = `git diff --name-only <base>` + 未跟踪源码（base 无效时 WARN 降级 status 兜底）；**工具缺失不静默**：默认 `[SKIP]` 退出 0 带安装指引，`--require-tool`（CI）FAIL 退出 1。CI compliance job 加 `pip install clang-format==18.1.8`（固定版本保规则可复现）+ format gate step。
+- **本机实测**：P1-3 正向 0 findings / 负向退出 1（精确行号+双规则）/ 恢复无损；P1-4 SKIP 退出 0、`--require-tool` 退出 1；`changed_files("HEAD")` 精确列出工作区两个改动源文件（非源码过滤正确）；YAML compliance steps 含全部新环节。
+- **全量零失败**：`dev-check.py --with-vulkan` → **ALL PASS (FAIL=0 WARN=0 SKIP=0)**；四预设 dev 5/5 / cxx23 5/5 / coverage 1/1 / vulkan 5/5；覆盖率 3497/4082 = 85.67%（`--min 84`）；`check-arch` 0 findings；九锚点双跑一致；`scan-assets` 0 findings / `check-licenses` 0 失败；新脚本 0 lint。
+- **诚实边界**：① **clang-format 实际格式检查路径本机与 CI 均未实跑**（本机无工具、CI 未运行）——「负向验证：插入不合规缩进 → 退出 1」待 CI 首跑闭合，P1-4 记**进行中**；② `.clang-tidy` 只固化配置、未运行（后续刀）；③ CI `--base` 降级链（PR base → push before → HEAD）的新分支首推行为待 CI 观察；④ 验证期间用 `PYTHONDONTWRITEBYTECODE=1` 防止 `.pyc` 再次污染（上刀教训），负向注入经临时脚本自动恢复、无残留；⑤ 本刀改动（9 修改 + 4 新增）未提交，保留工作区供审计。
+- **文档同步**：`docs/remediation-plan.md`（§0.2 两行状态、§3 状态行、§7 第 3 刀、新增 §11.4）+ brain 副本。
+
+## 近期变更（2026-11-17 · 第 4 刀 P1-6 / P1-9 / P1-10：zeta 分叉闭合 + 组合矩阵 + 驱动降级，零资产）
+
+- **P1-6 Vulkan zeta 清除（方案 ①，双后端零分叉）**：`render_vulkan.cpp` 新增 `clear_depth_`——Z32F 紧凑表面（无 pitch）几何/溢出校验 → GPU `vkCmdFillBuffer(bit_cast<u32>(depth_clear))` → 一次回写，与软件后端 `fill32` 同值；抽出 `fill_and_wait_` 供颜色与 zeta 共用（与 `copy_and_writeback_` 统一 Blit/Draw 同理）。**执行顺序与软件后端对齐（先 zeta 后颜色）**——zeta 失败时颜色不清，错误路径副作用一致（执行顺序一致，非原子事务；审计后修订）。**真实 GPU 实测**：`[PASS] vulkan clear+zeta vs software: zeta hash=0xDFCB3795C607C825`（颜色 + zeta 双表面逐位一致）；校验面断言两后端错误码相同且显存不被半执行。
+- **P1-9 组合矩阵 + CI 分层**：本机实测 `vulkan × cxx23` / `× coverage` / `× asan` 三组合（configure + build + 单测全过、0 警告，经 P1-8 离线覆盖复用固定 commit 源码免网络）；asan 插桩本机不支持（WARN 跳过，仅 CI 真实）。CI 新增 `vulkan-compile` job（分层：依赖引入 + 编译 + 无设备测试；设备路径 opt-in，注释明示 SKIP 不计为通过）。组合目录实测后已清理。
+- **P1-10 健康探测**：`initialize()` 前置 `probe_vulkan_devices()`（零依赖、与 CLI 同源）——loader_error 非空或 0 设备即返回 `Unsupported` 供调用方降级；判据在 `test_vulkan_probe.cpp` 有契约测试。**诚实边界**：探测防不住 `vkCreateDevice` 内部的驱动级崩溃（进程级），已文档化；进程隔离留 M-A2 后评估，不假装能防。
+- **全量零失败**：`dev-check.py --with-vulkan` → **ALL PASS (FAIL=0 WARN=0 SKIP=0)**；四预设 dev 5/5 / cxx23 5/5 / coverage 1/1 / vulkan 5/5；opt-in 设备测试退出 0；覆盖率 85.67%（`--min 84`）；九锚点双跑一致；`check-arch` 0 findings；双合规 0 findings / 0 失败；改动 0 lint；YAML jobs = build-test / coverage / acceptance / vulkan-compile / compliance。
+- **诚实边界**：CI 真实运行未验证（含三个新 job）；`vulkan × asan` 插桩路径仅 CI；P1-10 探测失败路径本机无法模拟（依赖 probe 契约测试 + 代码核对）；本刀改动未提交（累计工作区供审计）。
+- **文档同步**：`docs/remediation-plan.md`（§0.2 三行、§3 三条状态、§7 第 4 刀、新增 §11.5）+ brain 副本。
+
+## 近期变更（2026-11-17 · 第 5 刀 P2-4 / P2-5 / P2-8：几何溢出 + ISA 防呆 + 后端契约，零资产）
+
+- **P2-4 三处 `width*4u` u64 化**（`gpu.cpp` set_render_target、`render_software.cpp` validate_surface_ 比较；`maxwell_3d.cpp` submit_draw 组装前拦截 `u64(width)*4 > 0xFFFFFFFF` → `InvalidArgument` 再赋 pitch）。**4 条用例**：`width=0x40000000/pitch=0` → InvalidArgument（修复前回绕为 0 绕过校验，区分性成立）；极值 0x3FFFFFFF/0xFFFFFFFC 不误伤（由范围校验拦 OutOfRange）；正常几何回归；maxwell 寄存器路径溢出（组装校验先于顶点读取）。
+- **P2-5 ISA 模式字符编译期失败**：`make_opcode_entry` 的 `default:` 由静默 break 改 `throw`（并去掉 noexcept——运行期抛异常而非 terminate）；扩表时写错一个字符会静默缩小 mask 导致误译码的隐患消除。**负向验证实测**：临时把 pattern 一个 `-` 改 `x` → dev 构建退出 1（诊断 `isa.hpp:93` consteval throw）；恢复后退出 0，脚本原子注入/恢复、无残留。**C++23 降级路径一并验证**（cxx23-fallback 0 警告 + 5/5）。
+- **P2-8 后端同步消费契约**：`IRenderBackend::submit` 补契约注释（commands 仅本次调用有效、必须同步消费、异步后端返回前拷贝）；新增 **ADR 0009** 钉死决策。诚实边界：注释无编译期强制力，M-A2 引入异步时评审须显式核对。
+- **全量零失败**：覆盖率 **3502/4083 = 85.77%**（--min 84）；`dev-check.py --with-vulkan` → **ALL PASS (FAIL=0 WARN=0 SKIP=0)**；四预设全过 0 警告；九锚点逐位不变（`m3 macro value = 0x00000025` 保持）双跑一致；`check-arch` 0 findings；双合规 0 findings / 0 失败；0 lint。
+- **诚实边界**：P2-4 与两后端错误码一致性的联动复核属 P2-11 范围（未做）；本刀改动未提交（累计工作区供审计）。
+- **文档同步**：`docs/remediation-plan.md`（§0.2 三行、§4 三条、§7 第 5 刀、新增 §11.6、头部数字）+ brain 副本；新增 `docs/adr/0009-render-backend-submit-contract.md`。
+
+## 近期变更（2026-11-17 · 审计后修复 P1-1：CI 格式门禁空转，零资产）
+
+- **触发**：用户要求对本次对话生成的全部代码（17 修改 + 5 新增，886 insertions / 77 deletions + 基线生成的 blit_sampler/draw_raster）做系统性审计，随后指令「修复 P1-1」。审计报告落地于 `docs/code-audit-2026-11-17.md`（1 项 P1 / 5 项 P2 / 5 项 P3，含定位、证据、建议与符合性核对）。
+- **P1-1 缺陷**：`scripts/check-format.py` 在 `--require-tool`（CI）下 `git diff` 失败仅 WARN，随后 `[SKIP]` 退出 0；配合 checkout 默认 `fetch-depth: 1`，PR base sha 不在 shallow clone 中 → 门禁在 PR 上完全空转（违反清单 P1-4 验收判据）。
+- **修复（两文件）**：① `changed_files(base, root, require_base=False)` — CI 模式 diff 失败抛 `RuntimeError`，`main()` 捕获后 FAIL 退出 1（本地默认仍 WARN + status 兜底）；② `.github/workflows/ci.yml` compliance job 的 checkout 加 `fetch-depth: 0`，`--base` 末级 fallback 由 `'HEAD'`（永远空 diff）改为 `'HEAD^'`。
+- **本机验证**：无效 base → CLI 退出 1（`FAIL ... 格式门禁不允许在 base 不可用时静默跳过`）；有效 base → 收集到 10 个改动文件；工具缺失原有路径不变（require → 1 / 默认 → SKIP 0）；PyYAML 解析 checkout/format step 结构正确；临时验证文件清理。
+- **修复后全量零失败**：`dev-check.py --with-vulkan` ALL PASS (FAIL=0 WARN=0 SKIP=0)；四预设全过；`check-arch` 0 findings；双合规 0 findings / 0 失败。
+- **诚实边界**：GitHub Actions 真实 PR 行为仍未实跑；审计其余发现（P2-1~P2-5 / P3-1~P3-5）保持原状态，其中 P2-2 对应清单 P2-9、P2-5 为文档表述修正，留待后续刀。
+- **文档同步**：审计报告新增 §5 修复记录；`docs/remediation-plan.md` §0.2 P1-4 行 + §11.7 + brain 副本。
+
+## 近期变更（2026-11-17 · 修复审计 P2-1 / P2-5，零资产）
+
+- **触发**：用户指令「修复 P2-1 和 P2-5」（审计报告的两项 P2）。
+- **P2-1**：`render_vulkan.cpp::clear_depth_` 改为**先校验后计算**——先用 `width > kMaxU64/4/height` 证明 u32×u32×4 不产生 u64 回绕，再算 `depth_bytes`；32 位 size_t 限制改 `if constexpr`，消除 64 位恒假比较。新增 u64 回绕边界用例（`width=height=0xFFFFFFFF` → Vulkan 侧 `InvalidArgument`）钉死契约。
+- **P2-5**：三处代码/测试注释 + 清单 §3 P1-6 完成记录 / §11.5 + 本日志第 4 刀条目统一为「执行顺序一致（非原子）」，明确「若颜色阶段失败，zeta 已写入，两后端处于相同的部分写入状态」。审计发现条目本身保留原文以留存历史。
+- **验证**：vulkan 构建 0 警告；opt-in 真实设备测试全过（含新边界 + zeta 黄金 `0xDFCB3795C607C825` 逐位一致）；dev 构建/测试全过；grep 复核无遗留「事务性一致」（其他主题的「事务性」如 NRO 装载回滚未动）。
+- **诚实边界**：`render_software.cpp` 的同类计算未纳入本次修复——当前 4 MiB `check_range` 兜底无行为差异，若显存模型放大需一并加固（已在审计报告 §6 标注）。
+- **文档同步**：审计报告 §6 修复记录；`remediation-plan.md` 两处表述；brain 副本。
+
+## 近期变更（2026-11-17 · W1 后端能力协商：BlockLinear 边界泄漏闭合，零资产）
+
+- **触发**：用户澄清 W1 定义（后端能力不对称：Clear/Blit 路径上软件后端支持 BlockLinear、Vulkan v0 拒绝），并指定方向 1「能力协商（最小）」。
+- **接口契约**：`IRenderBackend` 新增纯虚 `supports(rhi::Layout)`（false = 不能正确执行，调用方必须提交前早失败）；`subsystems.hpp` 引入 `rhi/rhi.hpp`（无环）；注释写明「只表达能力集合，数值等价仍由黄金用例保证」并链接 ADR 0008 §12。
+- **双层协商**：`Gpu::bind_backend` 校验后端至少支持 Pitch（帧目标恒为 Pitch）否则立即 Unsupported；`Gpu::tick` 组帧后遍历每条命令的 `dst` /（Blit）`src` Layout，不支持则在 `submit` 之前早失败（`submit_count()` 不变）。Vulkan 后端自身 Layout 拒绝保留为第二道防线。
+- **能力矩阵**：Software Pitch✓/BlockLinear✓；Vulkan v0 Pitch✓/BlockLinear✗；NullRenderBackend 测试替身全✓。新增 Layout 取值时 pure virtual 强迫所有实现更新，矩阵由单测固定（防复发）。
+- **测试**：`test_backend_capability_negotiation`（矩阵、bind 期无 Pitch 拒绝、BlockLinear 命令在受限后端早失败且 submit 未调用、软件后端同命令仍成功）；Vulkan offline 契约固定两后端能力矩阵。
+- **验证**：dev / vulkan 构建 0 警告；dev 单测全过；opt-in 真实设备测试全过（zeta 黄金 `0xDFCB3795C607C825` 逐位一致）；原有功能与九锚点不变。
+- **诚实边界**：这是协商早失败而非补齐 Vulkan BlockLinear 执行能力；真正等价需 M-A2 的 VkImage 布局路径。
+- **文档同步**：ADR 0008 §12；清单 §11.8；brain 副本。
+
 ## 历史变更（2026-10-22）
 
 - **代码微调（18:14–18:24）**：`aarch64_interpreter.cpp` 补 `CBZ/CBNZ`、RET/BR/BLR、NOP、LDR/STR；`bench_cpu.cpp`/`CMakePresets.json`/`bench/CMakeLists.txt` 收尾。

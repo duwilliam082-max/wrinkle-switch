@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright 2026 Wrinkle26 Contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# P1-4a：clang-format 配置。**只对"改动文件"启用检查**（scripts/check-format.py），
+# 禁止全仓 reformat——15,550 行的全量 diff 会淹没 review 并破坏锚点比对可读性
+# （红线见 docs/remediation-plan.md §3 P1-4）。CI 用固定版本
+# `pip install clang-format==18.1.8` 保证规则可复现。
+---
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100
+AllowShortFunctionsOnASingleLine: Inline
+PointerAlignment: Left

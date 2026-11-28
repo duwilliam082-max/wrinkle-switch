@@ -8,6 +8,12 @@ namespace wrinkle::gpu {
 Gpu::Gpu(Memory& memory) noexcept : memory_{memory} {}
 
 Status Gpu::bind_backend(IRenderBackend& backend) noexcept {
+    // W1 能力协商（绑定期）：帧目标恒为 Pitch（set_render_target 强制），后端连
+    // Pitch 都不支持时立即拒绝，避免后续每帧执行到一半才 Unsupported。
+    if (!backend.supports(rhi::Layout::Pitch)) {
+        return std::unexpected(make_error(StatusCode::Unsupported,
+                                          "gpu: backend lacks Pitch layout capability"));
+    }
     backend_ = &backend;
     return {};
 }
@@ -21,7 +27,10 @@ Status Gpu::set_render_target(const rhi::SurfaceDesc& desc) noexcept {
         return std::unexpected(
             make_error(StatusCode::Unsupported, "gpu: render target must be Pitch layout"));
     }
-    if (desc.width == 0 || desc.height == 0 || desc.pitch < desc.width * 4u) {
+    // P2-4：width 为 guest 可控 u32；u32 乘法在 width=0x40000000 时回绕为 0 会
+    // 绕过校验。先升 u64 再比较（pitch 本身是 u32，比较结果无窄化）。
+    const u64 row_bytes = static_cast<u64>(desc.width) * 4u;
+    if (desc.width == 0 || desc.height == 0 || desc.pitch < row_bytes) {
         return std::unexpected(make_error(StatusCode::InvalidArgument, "gpu: bad render target geometry"));
     }
     const u64 bytes = static_cast<u64>(desc.pitch) * static_cast<u64>(desc.height);
@@ -229,6 +238,23 @@ Status Gpu::tick(u64 frame_id) noexcept {
     pass.command_count = static_cast<u32>(pass_buffer_.size());
     pass.frame_id = frame_id;
     pass.commands = pass_buffer_.empty() ? nullptr : pass_buffer_.data();
+
+    // W1 能力协商（提交前）：所有命令的 src/dst Layout 必须由后端支持，
+    // 否则在调用 submit 之前早失败——同一命令流在两后端"一个画、一个拒绝"
+    // 的边界泄漏由此闭合（后端自身的 Layout 拒绝保留为第二道防线）。
+    const auto* commands = static_cast<const rhi::Command*>(pass.commands);
+    for (u32 i = 0; i < pass.command_count; ++i) {
+        if (!backend_->supports(commands[i].dst.layout)) {
+            return std::unexpected(make_error(
+                StatusCode::Unsupported, "gpu: backend does not support target layout"));
+        }
+        if (commands[i].kind == rhi::Command::Kind::Blit &&
+            !backend_->supports(commands[i].src.layout)) {
+            return std::unexpected(make_error(
+                StatusCode::Unsupported, "gpu: backend does not support blit source layout"));
+        }
+    }
+
     if (auto status = backend_->submit(pass); !status.has_value()) {
         return status;
     }

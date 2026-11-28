@@ -105,3 +105,38 @@
 - **M-A3 `DrawTriangles`**：新增 `core/backend/draw_raster.{hpp,cpp}`——整面镜像显存 + 同一个 `SoftwareBackend` 计算像素的纯函数；Vulkan 侧与 Blit 共用 `copy_and_writeback_` GPU 传输路径。**三命令（Clear/Blit/DrawTriangles）在 `vulkan` preset 全覆盖**，真实 GPU 帧哈希 `0x53568F48B7E9B8E1`。
 - **§3 实施边界复核**：依赖计数仍为 1（仅 Vulkan-Headers，Apache-2.0 已核实）；校验层未引入；零契约分叉；整数路径逐位一致；`dev` 与 `cxx23-fallback` 双预设 0 警告 + ctest 全过；`dev-check --with-vulkan` ALL PASS。
 - **诚实边界**：三命令均为"CPU 准备 staging + GPU 传输/读回"的 v0 形态；`depth_test` / BlockLinear 显式 Unsupported；VkImage 图形管线与 GPU 光栅化属 M-A2。CI 真实运行、两项上游 LICENSE 复核仍待办。
+
+## 11. 供应链确定性与离线构建（P1-8，2026-11-14）
+
+> 本节不改变 §2 红线核验与 §5.1 批准记录；只把「唯一外部依赖」的引入方式固化为可核对契约。
+
+| 项 | 事实 / 契约 |
+|---|---|
+| 固定 commit | `2cd90f9d20df57eac214c148f3aed885372ddcfe`（`v1.4.321` / `vulkan-sdk-1.4.321.0`，2026-11-05 `git ls-remote --tags` 核实）；2026-11-14 对已拉取源码树执行 `git rev-parse HEAD` → **完全一致** |
+| 来源记录 | `docs/deps-license.csv` 的 Vulkan-Headers 行已绑定该 commit；许可判定（Apache-2.0）**仅对该 commit 有效** |
+| 首次配置联网 | `CMakePresets.json` 的 `vulkan` displayName 明示；`CMakeLists.txt` 在启用且未设离线覆盖时打印 STATUS 提示 |
+| 离线覆盖 | `FETCHCONTENT_SOURCE_DIR_VULKAN_HEADERS=<与 commit 一致的本地源码树>` → 完全跳过网络。CMake 校验 `include/vulkan/vulkan_core.h` 存在，目录不完整即 `FATAL_ERROR` 明确报错，不静默使用别的头 |
+| 空值兼容 | FetchContent 会把该 cache 变量**预声明为空值**；守卫必须判**非空**而非 `if(DEFINED ...)`，否则常规联网配置被误判为离线覆盖而 `FATAL_ERROR`（2026-11-14 实测暴露并修复，见 `remediation-plan.md` §11.3） |
+| CI 超时 | 新增 `coverage` / `acceptance` job 均设 `timeout-minutes: 20`；网络失败时 FetchContent 报错并可切离线覆盖 |
+| 依赖计数 | 仍为 **1**（Vulkan-Headers），§2 的 ≤15 红线与白名单许可不变 |
+
+**本机实测（2026-11-14）**：离线覆盖配置退出 0 且输出 `network fetch skipped`；指向不完整目录退出 1 并报 `incomplete Vulkan-Headers tree`；两个临时 build 目录已清理。
+
+**联动与边界**：P1-5 的两项上游 LICENSE 复核结论将来必须绑定到各自固定 commit（当前未引入、结论未虚构）；`vulkan` preset 与 CI 矩阵的组合、Linux runner 上 `gcov`/GitHub 网络行为**未实测**（属 P1-9 / M-B），本节不声称 CI 上已跑通该路径。
+
+## 12. 后端能力协商（W1，2026-11-17）
+
+> 背景（用户定义的 W1）：同一份引擎命令流，Clear/Blit 路径上软件后端 `validate_surface_` / `pixel_addr_` 对 Pitch 与 BlockLinear 统一寻址；Vulkan v0 的 `execute_clear` / `validate_blit_surface` 只接受 Pitch 并在执行期拒绝。同一命令流「一个后端能画、一个拒绝」与 RHI 抽象冲突——差异在**能力集合**而非采样数值（后者属 P2-4 / W4）。
+
+| 项 | 决策 |
+|---|---|
+| 接口契约 | `IRenderBackend::supports(rhi::Layout)` 纯虚查询：false 表示「不能正确执行」，调用方必须在提交前早失败，不得送入后端再等执行期 Unsupported |
+| 绑定期 | `Gpu::bind_backend` 校验后端至少支持 Pitch（帧目标恒为 Pitch），否则立即 Unsupported |
+| 提交前 | `Gpu::tick` 组帧后遍历每条命令的 `dst` /（Blit）`src` Layout，不支持即早失败，`IRenderBackend::submit` 不被调用 |
+| 能力矩阵 | Software: Pitch✓/BlockLinear✓；Vulkan v0: Pitch✓/BlockLinear✗；NullRenderBackend（测试替身）全✓ |
+| 第二道防线 | Vulkan 后端自身的 Layout 拒绝保留——绕过 Gpu 直接 submit 也不会静默执行不支持的布局 |
+| 可扩展约束 | 查询只表达能力集合，数值等价仍由黄金用例保证；新增 Layout 取值时 pure virtual 强迫所有实现更新，矩阵由单测固定 |
+
+**验证**：`test_gpu.cpp::test_backend_capability_negotiation`（矩阵 / bind 期 / 早失败且 `submit_count()==0` / 软件后端同命令仍成功）；`test_vulkan_backend.cpp` offline 契约固定两后端能力矩阵。
+
+**诚实边界**：这是**能力协商**而非补齐 Vulkan 的 BlockLinear 执行能力——选 Vulkan + BlockLinear 仍在提交前明确失败；真正等价需 M-A2 的 VkImage 布局路径。原稿 v0 边界声明继续有效，只是拒绝时机提前且由接口统一给出。

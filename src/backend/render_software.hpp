@@ -32,6 +32,9 @@ public:
     // ---- IRenderBackend ----
     Status submit(RenderPassView pass) noexcept final;
     Status present(u64 frame_id) noexcept final;
+    [[nodiscard]] bool supports(rhi::Layout layout) const noexcept final {
+        return layout == rhi::Layout::Pitch || layout == rhi::Layout::BlockLinear;
+    }
     [[nodiscard]] std::string_view backend_name() const noexcept final { return "software"; }
 
     // ---- 观测 ----

@@ -6,10 +6,13 @@
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
 
+#include <bit>
 #include <cstddef>
 #include <cstring>
 #include <limits>
 #include <vector>
+
+#include "backend/vulkan_probe.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -250,6 +253,23 @@ struct VulkanBackend::Impl {
         if (initialized) {
             return {};
         }
+        // P1-10 健康探测（在触碰 vkCreateDevice 之前）：用零依赖的 probe（与 CLI 同源）
+        // 确认 loader 可加载、instance 可创建、至少枚举到一个物理设备；失败即返回
+        // Unsupported（调用方据此降级软件后端），不进入半初始化状态。
+        // 诚实边界：探测**防不住 vkCreateDevice 内部的驱动级崩溃**（如 2026-11-08
+        // 本机的 0xC00000FD——进程级、无法用返回值表达）；那类故障只能靠进程隔离或
+        // 看门狗，见 docs/remediation-plan.md §3 P1-10。代价：一次额外的 instance
+        // 创建（本机实测 <100ms），换取 loader 缺失/枚举失败等常见故障的提前降级。
+        if (auto probed = probe_vulkan_devices(); probed.has_value()) {
+            if (!probed->loader_error.empty()) {
+                return fail("vulkan: device probe failed (probe)");
+            }
+            if (probed->devices.empty()) {
+                return fail("vulkan: no physical device (probe)");
+            }
+        } else {
+            return fail("vulkan: device probe crashed host allocation");
+        }
         if (!open_loader(f)) {
             return fail("vulkan: loader unavailable");
         }
@@ -451,6 +471,46 @@ struct VulkanBackend::Impl {
             return status;
         }
 
+        // 深度清除（P1-6）：与软件后端同序——先 zeta 后颜色；zeta 校验/执行失败时
+        // 颜色不清。注意这是**执行顺序一致而非原子事务**：若颜色阶段失败，zeta
+        // 已写入，两后端处于相同的部分写入状态（审计 P2-5）。
+        // Z32F 紧凑表面 GPU fill + 一次回写，与 fill32 同值。
+        if (command.depth.addr != 0) {
+            if (auto status = clear_depth_(command); !status.has_value()) {
+                return status;
+            }
+        }
+
+        // 整数路径：u32 直接填充，与软件后端 fill32 同值。
+        if (auto status = fill_and_wait_(static_cast<VkDeviceSize>(total_bytes), command.color);
+            !status.has_value()) {
+            return status;
+        }
+
+        void* mapped = nullptr;
+        if (f.vkMapMemory(device, buffer_memory, 0, VK_WHOLE_SIZE, 0, &mapped) != VK_SUCCESS) {
+            return fail("vulkan: vkMapMemory failed", StatusCode::Internal);
+        }
+        const auto* src = static_cast<const std::byte*>(mapped);
+        for (u32 y = 0; y < dst.height; ++y) {
+            const u64 dst_addr = dst.addr + static_cast<u64>(y) * dst.pitch;
+            if (auto status = memory.write(
+                    dst_addr, ConstByteSpan{src + static_cast<u64>(y) * row_bytes,
+                                           static_cast<std::size_t>(row_bytes)});
+                !status.has_value()) {
+                f.vkUnmapMemory(device, buffer_memory);
+                return status;
+            }
+        }
+        f.vkUnmapMemory(device, buffer_memory);
+        ++clears;
+        return {};
+    }
+
+    /// 录制并提交一次 vkCmdFillBuffer（整 buffer、给定 u32）并等待完成。
+    /// Clear 的颜色与 zeta 路径共用（与 copy_and_writeback_ 统一 Blit/Draw 同理，
+    /// 避免两份录制逻辑漂移）。
+    [[nodiscard]] Status fill_and_wait_(VkDeviceSize total_bytes, u32 value) noexcept {
         if (f.vkResetCommandPool(device, pool, 0) != VK_SUCCESS) {
             return fail("vulkan: vkResetCommandPool failed", StatusCode::Internal);
         }
@@ -460,8 +520,7 @@ struct VulkanBackend::Impl {
         if (f.vkBeginCommandBuffer(cmd, &begin) != VK_SUCCESS) {
             return fail("vulkan: vkBeginCommandBuffer failed", StatusCode::Internal);
         }
-        // 整数路径：u32 直接填充，与软件后端 fill32 同值。
-        f.vkCmdFillBuffer(cmd, buffer, 0, static_cast<VkDeviceSize>(total_bytes), command.color);
+        f.vkCmdFillBuffer(cmd, buffer, 0, total_bytes, value);
         auto barrier = vk_struct<VkBufferMemoryBarrier>(
             VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER);
         barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -486,24 +545,55 @@ struct VulkanBackend::Impl {
         if (f.vkWaitForFences(device, 1, &fence, VK_TRUE, 1'000'000'000ULL) != VK_SUCCESS) {
             return fail("vulkan: fence wait failed", StatusCode::Timeout);
         }
+        return {};
+    }
 
-        void* mapped = nullptr;
-        if (f.vkMapMemory(device, buffer_memory, 0, VK_WHOLE_SIZE, 0, &mapped) != VK_SUCCESS) {
-            return fail("vulkan: vkMapMemory failed", StatusCode::Internal);
+    /// 深度清除（P1-6，M3.6 契约）：zeta 为 Z32F **紧凑**表面（无 pitch，
+    /// depth_bytes = width*height*4）；GPU fill + 读回一次写回，与软件后端
+    /// fill32 同值 → 双后端逐位一致。
+    [[nodiscard]] Status clear_depth_(const rhi::Command& command) noexcept {
+        const rhi::DepthDesc& depth = command.depth;
+        if (depth.width == 0 || depth.height == 0) {
+            return fail("vulkan: bad depth surface", StatusCode::InvalidArgument);
         }
-        const auto* src = static_cast<const std::byte*>(mapped);
-        for (u32 y = 0; y < dst.height; ++y) {
-            const u64 dst_addr = dst.addr + static_cast<u64>(y) * dst.pitch;
-            if (auto status = memory.write(
-                    dst_addr, ConstByteSpan{src + static_cast<u64>(y) * row_bytes,
-                                           static_cast<std::size_t>(row_bytes)});
-                !status.has_value()) {
-                f.vkUnmapMemory(device, buffer_memory);
-                return status;
+        constexpr u64 kMaxU64 = std::numeric_limits<u64>::max();
+        // 审计 P2-1：先证明 u32×u32×4 不会回绕（最大约 2^66），再用 depth_bytes
+        // 做范围校验、分配或写回；禁止“先算后校验”。
+        if (static_cast<u64>(depth.width) > kMaxU64 / 4u / depth.height) {
+            return fail("vulkan: depth size overflow", StatusCode::InvalidArgument);
+        }
+        const u64 depth_bytes = static_cast<u64>(depth.width) * depth.height * 4u;
+        // 32 位宿主 size_t 窄于 u64：span 长度须装得下；64 位上该判断恒假，
+        // 用 if constexpr 消除冗余比较（审计 P2-1）。
+        if constexpr (sizeof(std::size_t) < sizeof(u64)) {
+            if (depth_bytes > std::numeric_limits<std::size_t>::max()) {
+                return fail("vulkan: depth size exceeds host span",
+                            StatusCode::InvalidArgument);
             }
         }
+        if (auto check = memory.check_range(depth.addr, depth_bytes); !check.has_value()) {
+            return check;
+        }
+        if (auto status = ensure_buffers(static_cast<VkDeviceSize>(depth_bytes));
+            !status.has_value()) {
+            return status;
+        }
+        if (auto status = fill_and_wait_(static_cast<VkDeviceSize>(depth_bytes),
+                                         std::bit_cast<u32>(command.depth_clear));
+            !status.has_value()) {
+            return status;
+        }
+        void* mapped = nullptr;
+        if (f.vkMapMemory(device, buffer_memory, 0, VK_WHOLE_SIZE, 0, &mapped) != VK_SUCCESS) {
+            return fail("vulkan: depth map failed", StatusCode::Internal);
+        }
+        auto status = memory.write(
+            depth.addr, ConstByteSpan{static_cast<const std::byte*>(mapped),
+                                      static_cast<std::size_t>(depth_bytes)});
         f.vkUnmapMemory(device, buffer_memory);
-        ++clears;
+        if (!status.has_value()) {
+            return status;
+        }
         return {};
     }
 

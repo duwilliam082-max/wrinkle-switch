@@ -599,6 +599,82 @@ static_assert(mme_branch(mme::BranchCondition::NotZero, 2, -3, false) == 0xFFFF5
 static_assert(mme_exit() == 0x00000090u);
 static_assert(mme_nop() == 0x00000010u);
 
+/// ExtractShiftLeftImmediate：((reg[src_b] >> reg[src_a]) & mask) << bf_dst_bit。
+constexpr u32 mme_extract_shift_left_imm(mme::ResultOperation rop, u32 dst, u32 src_a,
+                                         u32 src_b, u32 bf_size, u32 bf_dst_bit) {
+    return static_cast<u32>(mme::Operation::ExtractShiftLeftImmediate) |
+           (static_cast<u32>(rop) << 4) | (dst << 8) | (src_a << 11) | (src_b << 14) |
+           (bf_size << 22) | (bf_dst_bit << 27);
+}
+/// ExtractShiftLeftRegister：((reg[src_b] >> bf_src_bit) & mask) << reg[src_a]。
+constexpr u32 mme_extract_shift_left_reg(mme::ResultOperation rop, u32 dst, u32 src_a,
+                                         u32 src_b, u32 bf_src_bit, u32 bf_size) {
+    return static_cast<u32>(mme::Operation::ExtractShiftLeftRegister) |
+           (static_cast<u32>(rop) << 4) | (dst << 8) | (src_a << 11) | (src_b << 14) |
+           (bf_src_bit << 17) | (bf_size << 22);
+}
+// 编码与 Opcode 抽取器互锁（任一位域写错即编译失败）。
+constexpr u32 kShiftImmProbe =
+    mme_extract_shift_left_imm(mme::ResultOperation::Move, 3, 1, 2, 8, 5);
+static_assert(mme::Opcode::operation(kShiftImmProbe) ==
+              mme::Operation::ExtractShiftLeftImmediate);
+static_assert(mme::Opcode::result_operation(kShiftImmProbe) == mme::ResultOperation::Move);
+static_assert(mme::Opcode::dst(kShiftImmProbe) == 3u);
+static_assert(mme::Opcode::src_a(kShiftImmProbe) == 1u);
+static_assert(mme::Opcode::src_b(kShiftImmProbe) == 2u);
+static_assert(mme::Opcode::bf_size(kShiftImmProbe) == 8u);
+static_assert(mme::Opcode::bf_dst_bit(kShiftImmProbe) == 5u);
+static_assert(mme::Opcode::bitfield_mask(kShiftImmProbe) == 0xFFu);
+constexpr u32 kShiftRegProbe =
+    mme_extract_shift_left_reg(mme::ResultOperation::Move, 3, 1, 2, 4, 8);
+static_assert(mme::Opcode::operation(kShiftRegProbe) ==
+              mme::Operation::ExtractShiftLeftRegister);
+static_assert(mme::Opcode::bf_src_bit(kShiftRegProbe) == 4u);
+static_assert(mme::Opcode::bitfield_mask(kShiftRegProbe) == 0xFFu);
+
+// P0-1 硬编码黄金由编译期表达式验证（防手算移位错误）。
+constexpr u32 kShiftSource = 0x12345678u;
+static_assert(((kShiftSource >> (32u & 31u)) & 0xFFu) == 0x78u);
+static_assert(((kShiftSource >> (40u & 31u)) & 0xFFu) == 0x56u);
+static_assert(((kShiftSource >> (0xFFFFFFFFu & 31u)) & 0xFFu) == 0u);
+static_assert(((kShiftSource >> 4u) & 0xFFu) == 0x67u);
+static_assert((0x67u << 4u) == 0x670u);
+static_assert((0x67u << (40u & 31u)) == 0x6700u);
+static_assert((0x67u << (0xFFFFFFFFu & 31u)) == 0x80000000u);
+
+/// ExtractInsert：把 src_b 的位域插入 src_a 的指定位置。
+constexpr u32 mme_extract_insert(mme::ResultOperation rop, u32 dst, u32 src_a, u32 src_b,
+                                 u32 bf_src_bit, u32 bf_size, u32 bf_dst_bit) {
+    return static_cast<u32>(mme::Operation::ExtractInsert) |
+           (static_cast<u32>(rop) << 4) | (dst << 8) | (src_a << 11) | (src_b << 14) |
+           (bf_src_bit << 17) | (bf_size << 22) | (bf_dst_bit << 27);
+}
+/// Read：engine.macro_read(reg[src_a] + s18 立即数)。
+constexpr u32 mme_read(mme::ResultOperation rop, u32 dst, u32 src_a, s32 imm) {
+    return static_cast<u32>(mme::Operation::Read) | (static_cast<u32>(rop) << 4) |
+           (dst << 8) | (src_a << 11) | ((static_cast<u32>(imm) & 0x3FFFFu) << 14);
+}
+constexpr u32 kInsertProbe =
+    mme_extract_insert(mme::ResultOperation::Move, 3, 1, 2, 4, 8, 8);
+static_assert(mme::Opcode::operation(kInsertProbe) == mme::Operation::ExtractInsert);
+static_assert(mme::Opcode::bf_src_bit(kInsertProbe) == 4u);
+static_assert(mme::Opcode::bf_size(kInsertProbe) == 8u);
+static_assert(mme::Opcode::bf_dst_bit(kInsertProbe) == 8u);
+constexpr u32 kReadProbe = mme_read(mme::ResultOperation::Move, 3, 0, 5);
+static_assert(mme::Opcode::operation(kReadProbe) == mme::Operation::Read);
+static_assert(mme::Opcode::immediate(kReadProbe) == 5);
+
+// 补测用例的硬编码黄金（编译期表达式验证，防手算错误）。
+constexpr u32 kAluA = 0xF0F0F0F0u;
+constexpr u32 kAluB = 0x0F0F0F0Fu;
+static_assert((kAluA - kAluB - 1u) == 0xE1E1E1E0u);          // SubBorrow（carry=false）
+static_assert((kAluA ^ kAluB) == 0xFFFFFFFFu);                  // Xor
+static_assert((kAluA & kAluB) == 0u);                          // And
+static_assert((kAluA & ~kAluB) == kAluA);                      // AndNot
+static_assert(~(kAluA & kAluB) == 0xFFFFFFFFu);                 // Nand
+static_assert(((0x0000ABCDu & ~(0xFFu << 8)) |
+               (((0x12345678u >> 4) & 0xFFu) << 8)) == 0x67CDu);  // ExtractInsert
+
 /// 黄金循环程序：向方法 0x49 发送 C 个递增值（C = params[1]，起点 = params[0]）。
 ///   w0: IgnoreAndFetch R2 ← params[1]（计数）
 ///   w1: R3 = R0 + 0x49，MoveAndSetMethod（方法地址 0x49，增量 0）
@@ -683,6 +759,121 @@ void test_macro_alu_carry() {
     WRINKLE_CHECK_EQ(interp.reg(4), 1u);    // 0xFFFFFFFF + 1 + carry(1) = 1
     WRINKLE_CHECK_EQ(interp.reg(5), 2u);    // 1 - 0xFFFFFFFF 回绕
     WRINKLE_CHECK(!interp.carry());         // 借位发生 → carry 清零
+}
+
+// ---- 13a. MME 移位量 UB 边界（P0-1）----
+/// guest 可控 shift >= 32 曾是 UB；契约钉死为"取低 5 位"（消除 UB 且不改帧哈希锚点）。
+/// params[0] → R1 = shift；w0 IgnoreAndFetch → R2 = 源值；结果写 R3 供断言。
+void test_macro_shift_ub_boundaries() {
+    struct Case {
+        u32 shift;
+        u32 imm_expected;
+        u32 reg_expected;
+    };
+    // C0 合法值（掩码不得改变正常语义）；C1/C2/C3 越界值；C4 = Register 变体同三组。
+    const std::vector<Case> cases{
+        {4u, 0x67u, 0x670u},
+        {32u, 0x78u, 0x67u},
+        {40u, 0x56u, 0x6700u},
+        {0xFFFFFFFFu, 0u, 0x80000000u},
+    };
+    for (const Case& item : cases) {
+        {
+            MockMacroHost host;
+            mme::Interpreter<MockMacroHost> interp;
+            const std::vector<u32> program{
+                mme_alu(mme::AluOperation::Add, mme::ResultOperation::IgnoreAndFetch, 2, 0, 0),
+                mme_extract_shift_left_imm(mme::ResultOperation::Move, 3, 1, 2, 8, 0),
+                mme_exit(),
+                mme_nop(),
+            };
+            const std::vector<u32> params{item.shift, kShiftSource};
+            WRINKLE_CHECK(interp.execute(program, 0, params, host).has_value());
+            WRINKLE_CHECK_EQ(interp.reg(3), item.imm_expected);
+        }
+        {
+            MockMacroHost host;
+            mme::Interpreter<MockMacroHost> interp;
+            const std::vector<u32> program{
+                mme_alu(mme::AluOperation::Add, mme::ResultOperation::IgnoreAndFetch, 2, 0, 0),
+                mme_extract_shift_left_reg(mme::ResultOperation::Move, 3, 1, 2, 4, 8),
+                mme_exit(),
+                mme_nop(),
+            };
+            const std::vector<u32> params{item.shift, kShiftSource};
+            WRINKLE_CHECK(interp.execute(program, 0, params, host).has_value());
+            WRINKLE_CHECK_EQ(interp.reg(3), item.reg_expected);
+        }
+    }
+}
+
+// ---- 13b. MME 分支覆盖：ALU 全操作 / ExtractInsert / Read（P0-1 单文件覆盖率）----
+
+/// ALU 的 SubBorrow / Xor / And / AndNot / Nand 五个此前未执行分支。
+void test_macro_alu_operations() {
+    MockMacroHost host;
+    mme::Interpreter<MockMacroHost> interp;
+    const std::vector<u32> program{
+        mme_alu(mme::AluOperation::Add, mme::ResultOperation::IgnoreAndFetch, 2, 0, 0),
+        mme_alu(mme::AluOperation::SubBorrow, mme::ResultOperation::Move, 3, 1, 2),
+        mme_alu(mme::AluOperation::Xor, mme::ResultOperation::Move, 4, 1, 2),
+        mme_alu(mme::AluOperation::And, mme::ResultOperation::Move, 5, 1, 2),
+        mme_alu(mme::AluOperation::AndNot, mme::ResultOperation::Move, 6, 1, 2),
+        mme_alu(mme::AluOperation::Nand, mme::ResultOperation::Move, 7, 1, 2),
+        mme_exit(),
+        mme_nop(),
+    };
+    const std::vector<u32> params{kAluA, kAluB};
+    WRINKLE_CHECK(interp.execute(program, 0, params, host).has_value());
+    WRINKLE_CHECK_EQ(interp.reg(3), 0xE1E1E1E0u);
+    WRINKLE_CHECK_EQ(interp.reg(4), 0xFFFFFFFFu);
+    WRINKLE_CHECK_EQ(interp.reg(5), 0u);
+    WRINKLE_CHECK_EQ(interp.reg(6), kAluA);
+    WRINKLE_CHECK_EQ(interp.reg(7), 0xFFFFFFFFu);
+}
+
+/// ExtractInsert：dst[15:8] 被 (src >> 4) & 0xFF 替换，其余位保持。
+void test_macro_extract_insert() {
+    MockMacroHost host;
+    mme::Interpreter<MockMacroHost> interp;
+    const std::vector<u32> program{
+        mme_alu(mme::AluOperation::Add, mme::ResultOperation::IgnoreAndFetch, 2, 0, 0),
+        mme_extract_insert(mme::ResultOperation::Move, 3, 1, 2, 4, 8, 8),
+        mme_exit(),
+        mme_nop(),
+    };
+    const std::vector<u32> params{0x0000ABCDu, 0x12345678u};
+    WRINKLE_CHECK(interp.execute(program, 0, params, host).has_value());
+    WRINKLE_CHECK_EQ(interp.reg(3), 0x67CDu);
+}
+
+/// Read：正常读取 + 越界错误路径（错误必须显式传播，不静默）。
+void test_macro_read_operation() {
+    {
+        MockMacroHost host;
+        host.regs[5] = 0xDEADBEEFu;
+        mme::Interpreter<MockMacroHost> interp;
+        const std::vector<u32> program{
+            mme_read(mme::ResultOperation::Move, 3, 0, 5),
+            mme_exit(),
+            mme_nop(),
+        };
+        const std::vector<u32> params{0u};
+        WRINKLE_CHECK(interp.execute(program, 0, params, host).has_value());
+        WRINKLE_CHECK_EQ(interp.reg(3), 0xDEADBEEFu);
+    }
+    {
+        MockMacroHost host;
+        mme::Interpreter<MockMacroHost> interp;
+        const std::vector<u32> program{
+            mme_read(mme::ResultOperation::Move, 3, 0, 20),  // 20 >= host 的 16 个寄存器
+            mme_exit(),
+            mme_nop(),
+        };
+        const std::vector<u32> params{0u};
+        WRINKLE_CHECK_EQ(code_of(interp.execute(program, 0, params, host)),
+                         StatusCode::OutOfRange);
+    }
 }
 
 // ---- 14. MME 断言式错误面 ----
@@ -1103,6 +1294,133 @@ std::vector<u32> make_draw_state_commands(const DrawConfig& config = {}) {
 /// 触发：Inline 写 draw.end = 1。
 std::vector<u32> make_draw_trigger() {
     return {gpu::CommandWord::encode(gpu::SubmissionMode::Inline, gpu::maxwell::kRegDrawEnd, 2, 1)};
+}
+
+// ---- 15a. P2-4：render target 几何溢出（width*4 的 u32 回绕防护）----
+void test_render_target_geometry_overflow() {
+    // 回绕曾绕过校验：width=0x40000000 时 u32 乘法得 0，pitch(0) < 0 不成立，
+    // set_render_target 曾返回 ok 并留下越界表面；修复后按 u64 拒绝。
+    {
+        GpuHarness harness;
+        rhi::SurfaceDesc desc{};
+        desc.addr = kRtAddr;
+        desc.width = 0x40000000u;
+        desc.height = 4;
+        desc.pitch = 0;
+        desc.format = rhi::Format::Rgba8Unorm;
+        desc.layout = rhi::Layout::Pitch;
+        WRINKLE_CHECK_EQ(code_of(harness.gpu.set_render_target(desc)),
+                         StatusCode::InvalidArgument);
+    }
+    // 不溢出的极值边界：row_bytes = 0xFFFFFFFC 恰好装进 u32 pitch → 几何过，
+    // 由范围校验（17 GB > 4 MiB 显存）拦截为 OutOfRange（回归：u64 比较不误伤）。
+    {
+        GpuHarness harness;
+        rhi::SurfaceDesc desc{};
+        desc.addr = kRtAddr;
+        desc.width = 0x3FFFFFFFu;
+        desc.height = 4;
+        desc.pitch = 0xFFFFFFFCu;
+        desc.format = rhi::Format::Rgba8Unorm;
+        desc.layout = rhi::Layout::Pitch;
+        WRINKLE_CHECK_EQ(code_of(harness.gpu.set_render_target(desc)),
+                         StatusCode::OutOfRange);
+    }
+    // 正常回归：标准几何仍成功。
+    {
+        GpuHarness harness;
+        rhi::SurfaceDesc desc{};
+        desc.addr = kRtAddr;
+        desc.width = 64;
+        desc.height = 64;
+        desc.pitch = 256;
+        desc.format = rhi::Format::Rgba8Unorm;
+        desc.layout = rhi::Layout::Pitch;
+        WRINKLE_CHECK(harness.gpu.set_render_target(desc).has_value());
+    }
+    // maxwell_3d 构造路径：寄存器层写 width=0x40000000 → 组装时 pitch 溢出拦截。
+    // 组装校验先于顶点读取，无需顶点数据即可触发。
+    {
+        GpuHarness harness;
+        std::vector<u32> commands = make_draw_state_commands();
+        commands.push_back(gpu::CommandWord::encode(gpu::SubmissionMode::Increasing,
+                                                    gpu::maxwell::kRegRt0Width, 2, 1));
+        commands.push_back(0x40000000u);
+        WRINKLE_CHECK(harness.gpu.submit_command_list(commands).has_value());
+        const Status trigger = harness.gpu.submit_command_list(make_draw_trigger());
+        WRINKLE_CHECK_EQ(code_of(trigger), StatusCode::InvalidArgument);
+    }
+}
+
+// ---- W1：后端能力协商（BlockLinear 能力差异的边界泄漏闭合）----
+
+/// 测试替身：能力集合可配置，仅记录 submit 调用（不执行命令）。
+class PitchOnlyBackend final : public IRenderBackend {
+public:
+    explicit PitchOnlyBackend(bool pitch = true) noexcept : pitch_{pitch} {}
+    Status submit(RenderPassView) noexcept final { ++submits_; return {}; }
+    Status present(u64) noexcept final { ++presents_; return {}; }
+    [[nodiscard]] std::string_view backend_name() const noexcept final { return "pitch-only"; }
+    [[nodiscard]] bool supports(rhi::Layout layout) const noexcept final {
+        return pitch_ && layout == rhi::Layout::Pitch;
+    }
+    [[nodiscard]] u32 submit_count() const noexcept { return submits_; }
+
+private:
+    bool pitch_{true};
+    u32 submits_{0};
+    u32 presents_{0};
+};
+
+void test_backend_capability_negotiation() {
+    // (1) 能力矩阵固定：新增 Layout 取值时，此用例强迫所有实现显式声明。
+    {
+        gpu::Memory memory;
+        render::SoftwareBackend software{memory};
+        WRINKLE_CHECK(software.supports(rhi::Layout::Pitch));
+        WRINKLE_CHECK(software.supports(rhi::Layout::BlockLinear));
+        PitchOnlyBackend limited;
+        WRINKLE_CHECK(limited.supports(rhi::Layout::Pitch));
+        WRINKLE_CHECK(!limited.supports(rhi::Layout::BlockLinear));
+    }
+    // (2) bind 期：连 Pitch 都不支持的后端立即拒绝（不等到帧循环）。
+    {
+        gpu::Memory memory;
+        gpu::Gpu gpu{memory};
+        PitchOnlyBackend no_pitch{false};
+        WRINKLE_CHECK_EQ(code_of(gpu.bind_backend(no_pitch)), StatusCode::Unsupported);
+    }
+    // (3) 同一条 BlockLinear→Pitch blit 命令流：受限后端提交前早失败且
+    //     submit 未被调用（证据：不是执行到一半才 Unsupported）。
+    const auto make_block_blit = []() {
+        BlitConfig config{};
+        config.src_addr = kBlockSrcAddr;
+        config.src_layout_reg = gpu::fermi::kLayoutBlockLinear;
+        return make_command_list(config);
+    };
+    {
+        gpu::Memory memory;
+        gpu::Gpu gpu{memory};
+        PitchOnlyBackend limited;
+        WRINKLE_CHECK(gpu.bind_backend(limited).has_value());
+        rhi::SurfaceDesc target{};
+        target.addr = kRtAddr;
+        target.width = 256;
+        target.height = 256;
+        target.pitch = 1024;
+        target.format = rhi::Format::Rgba8Unorm;
+        target.layout = rhi::Layout::Pitch;
+        WRINKLE_CHECK(gpu.set_render_target(target).has_value());
+        WRINKLE_CHECK(gpu.submit_command_list(make_block_blit()).has_value());
+        WRINKLE_CHECK_EQ(code_of(gpu.tick(1)), StatusCode::Unsupported);
+        WRINKLE_CHECK_EQ(limited.submit_count(), 0u);
+    }
+    // (4) 软件后端对同一命令流仍成功（保持原有功能不变）。
+    {
+        GpuHarness harness;
+        WRINKLE_CHECK(harness.gpu.submit_command_list(make_block_blit()).has_value());
+        WRINKLE_CHECK(harness.gpu.tick(1).has_value());
+    }
 }
 
 void test_triangle_rasterization() {
@@ -1847,14 +2165,20 @@ int run_gpu_suite() {
     test_frame_determinism();
     test_gpu_trace_record_replay();
     test_blit_state_validation();
+    test_backend_capability_negotiation();
     test_scaled_blit();
     test_block_linear_swizzle();
     test_block_linear_blit();
     test_macro_interpreter_loop();
     test_macro_alu_carry();
+    test_macro_shift_ub_boundaries();
+    test_macro_alu_operations();
+    test_macro_extract_insert();
+    test_macro_read_operation();
     test_macro_interpreter_errors();
     test_maxwell3d_macro_pipeline();
     test_maxwell3d_validation();
+    test_render_target_geometry_overflow();
     test_triangle_rasterization();
     test_triangle_degenerate();
     test_draw_validation();

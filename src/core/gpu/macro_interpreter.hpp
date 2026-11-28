@@ -252,7 +252,11 @@ Status Interpreter<Engine>::step_(std::span<const u32> code, Engine& engine, boo
         break;
     }
     case Operation::ExtractShiftLeftImmediate: {
-        const u32 shift = reg_(Opcode::src_a(raw));
+        // 移位量来自 guest 可控寄存器；C++ 中 u32 移位 >= 32 是未定义行为。
+        // 取低 5 位既消除 UB，又与 x86 上既有行为一致（不改变冒烟帧哈希锚点）。
+        // 契约钉死在 test_macro_shift_ub_boundaries；若真实 MME 对 >=32 的语义为
+        // "结果置 0"，须另立 fixture 并同步更新本契约（见 remediation-plan P0-1）。
+        const u32 shift = reg_(Opcode::src_a(raw)) & 31u;
         const u32 result = ((reg_(Opcode::src_b(raw)) >> shift) & Opcode::bitfield_mask(raw))
                            << Opcode::bf_dst_bit(raw);
         if (auto status = process_result_(raw, engine, result); !status.has_value()) {
@@ -261,7 +265,7 @@ Status Interpreter<Engine>::step_(std::span<const u32> code, Engine& engine, boo
         break;
     }
     case Operation::ExtractShiftLeftRegister: {
-        const u32 shift = reg_(Opcode::src_a(raw));
+        const u32 shift = reg_(Opcode::src_a(raw)) & 31u;  // 同上：消除 guest 可控 UB
         const u32 result = ((reg_(Opcode::src_b(raw)) >> Opcode::bf_src_bit(raw)) &
                             Opcode::bitfield_mask(raw))
                            << shift;

@@ -95,7 +95,8 @@ Status SoftwareBackend::validate_surface_(const rhi::SurfaceDesc& surface) const
         return std::unexpected(make_error(StatusCode::InvalidArgument, "sw: bad surface geometry"));
     }
     if (surface.layout == rhi::Layout::Pitch) {
-        if (surface.pitch < surface.width * 4u) {
+        // P2-4：u64 计算 width*4 防 u32 回绕（与 gpu.cpp 同根因）。
+        if (surface.pitch < static_cast<u64>(surface.width) * 4u) {
             return std::unexpected(
                 make_error(StatusCode::InvalidArgument, "sw: bad surface geometry"));
         }
