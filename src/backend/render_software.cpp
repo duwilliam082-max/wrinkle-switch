@@ -3,6 +3,8 @@
 
 #include "backend/render_software.hpp"
 
+#include "backend/blit_sampler.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -110,11 +112,8 @@ Status SoftwareBackend::validate_surface_(const rhi::SurfaceDesc& surface) const
 }
 
 u64 SoftwareBackend::pixel_addr_(const rhi::SurfaceDesc& surface, u32 x, u32 y) noexcept {
-    if (surface.layout == rhi::Layout::Pitch) {
-        return surface.addr + static_cast<u64>(y) * surface.pitch + static_cast<u64>(x) * 4u;
-    }
-    return surface.addr +
-           gpu::texture::block_linear_offset(x, y, surface.width, 4u, surface.block_height_log2);
+    // W4：唯一寻址实现在 blit_sampler 的公共纯函数中（Pitch/BlockLinear 双布局）。
+    return surface_pixel_addr(surface, x, y);
 }
 
 Status SoftwareBackend::execute_clear_(const rhi::Command& command) noexcept {
@@ -164,60 +163,21 @@ Status SoftwareBackend::execute_clear_(const rhi::Command& command) noexcept {
 }
 
 Status SoftwareBackend::execute_blit_(const rhi::Command& command) noexcept {
-    if (auto check = validate_surface_(command.src); !check.has_value()) {
-        return check;
+    // W4：采样/寻址/边界校验统一走 sample_blit_pixels（唯一实现，支持 Pitch /
+    // BlockLinear 全组合）。后端只负责把紧凑结果按目标布局写回显存。
+    auto pixels = sample_blit_pixels(memory_, command);
+    if (!pixels.has_value()) {
+        return std::unexpected(pixels.error());
     }
-    if (auto check = validate_surface_(command.dst); !check.has_value()) {
-        return check;
-    }
-
-    const rhi::Rect& src_rect = command.src_rect;
-    const rhi::Rect& dst_rect = command.dst_rect;
-    if (src_rect.w <= 0 || src_rect.h <= 0 || dst_rect.w <= 0 || dst_rect.h <= 0) {
-        return std::unexpected(make_error(StatusCode::InvalidArgument, "sw: empty blit rect"));
-    }
-    if (src_rect.x < 0 || src_rect.y < 0 || dst_rect.x < 0 || dst_rect.y < 0) {
-        return std::unexpected(make_error(StatusCode::OutOfRange, "sw: negative blit origin"));
-    }
-    // 断言式：目标矩形必须完整落在表面内，绝不静默裁剪。
-    // 源侧不做名义窗口校验（缩放时 src_rect 尺寸 = dst 尺寸，与源表面无对应关系）；
-    // 采样范围一律按"逐采样点必须落在源表面内"的强校验执行。
-    const u32 usx = static_cast<u32>(src_rect.x);
-    const u32 usy = static_cast<u32>(src_rect.y);
-    const u32 udx = static_cast<u32>(dst_rect.x);
-    const u32 udy = static_cast<u32>(dst_rect.y);
-    const u32 dww = static_cast<u32>(dst_rect.w);
-    const u32 dhh = static_cast<u32>(dst_rect.h);
-    if (udx + dww > command.dst.width || udy + dhh > command.dst.height) {
-        return std::unexpected(make_error(StatusCode::OutOfRange, "sw: dst rect out of surface"));
-    }
-    // 乘法溢出防护：step × 尺寸不得溢出 u64（否则采样回绕会绕过边界检查）。
-    constexpr u64 kMaxU64 = 0xFFFF'FFFF'FFFF'FFFFULL;
-    if (command.step_x > kMaxU64 / dww || command.step_y > kMaxU64 / dhh) {
-        return std::unexpected(make_error(StatusCode::OutOfRange, "sw: step overflow"));
-    }
-
-    // 最近邻采样：sample = src_rect 原点 + (目标步进 × step >> 32)。
-    // 每个采样点都必须落在源表面内（断言式，不静默夹取）。
+    const u32 udx = static_cast<u32>(command.dst_rect.x);
+    const u32 udy = static_cast<u32>(command.dst_rect.y);
+    const u32 dww = static_cast<u32>(command.dst_rect.w);
+    const u32 dhh = static_cast<u32>(command.dst_rect.h);
     for (u32 row = 0; row < dhh; ++row) {
-        const u64 sample_y = usy + ((static_cast<u64>(row) * command.step_y) >> 32);
-        if (sample_y >= command.src.height) {
-            return std::unexpected(
-                make_error(StatusCode::OutOfRange, "sw: sampled row out of surface"));
-        }
         for (u32 col = 0; col < dww; ++col) {
-            const u64 sample_x = usx + ((static_cast<u64>(col) * command.step_x) >> 32);
-            if (sample_x >= command.src.width) {
-                return std::unexpected(
-                    make_error(StatusCode::OutOfRange, "sw: sampled col out of surface"));
-            }
-            auto pixel = memory_.read32(
-                pixel_addr_(command.src, static_cast<u32>(sample_x), static_cast<u32>(sample_y)));
-            if (!pixel.has_value()) {
-                return std::unexpected(pixel.error());
-            }
-            if (auto status = memory_.write32(pixel_addr_(command.dst, udx + col, udy + row),
-                                               *pixel);
+            if (auto status = memory_.write32(
+                    pixel_addr_(command.dst, udx + col, udy + row),
+                    (*pixels)[static_cast<std::size_t>(row) * dww + col]);
                 !status.has_value()) {
                 return status;
             }

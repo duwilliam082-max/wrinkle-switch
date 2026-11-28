@@ -385,6 +385,17 @@
 - **诚实边界**：这是协商早失败而非补齐 Vulkan BlockLinear 执行能力；真正等价需 M-A2 的 VkImage 布局路径。
 - **文档同步**：ADR 0008 §12；清单 §11.8；brain 副本。
 
+## 近期变更（2026-11-28 · S1/S2/W2–W5 批量处理）
+
+- **S1 提交**：`6476bcd` —— 19 modified + 6 untracked = 25 文件、1566 insertions（用户看到的 1102 不含 untracked），无 build/、reference/、pyc 混入，工作区干净。
+- **S2 CI 端到端负向验证：外部阻塞（未完成）**。`git remote -v` 为空、`gh` Permission denied——无远程仓库与认证，无法推送 PR 或触发 GitHub Actions；未虚构 CI 结果。需用户补充 remote URL + 认证后推送开 PR，核对 coverage/acceptance/vulkan-compile/compliance 四 job（尤其 format gate 的 PR 负向验证）。
+- **W2 Draw 8 MiB 分配**：`draw_raster.cpp` 去掉 `gpu::Memory scratch{source.size()}` 与 4 MiB `mirror` 两处命中，改为按命令引用区域（目标面/顶点流/索引缓冲/着色器）做紧凑镜像 + 地址重映射；索引绘制先读索引缓冲求实际最大顶点号，避免 2^32 上界镜像。原有 draw/indexed/strip/fan/blend/shader 黄金逐位一致。
+- **W3 probe 错误透传**：`render_vulkan.cpp::initialize` 的 probe 失败分支由 `fail("crashed host allocation")` 改为 `std::unexpected(probed.error())`，原始错误码与消息上传。
+- **W4 blit 双实现合并**：`blit_sampler::surface_pixel_addr` 成为唯一寻址实现（Pitch/BlockLinear）；`sample_blit_pixels` 泛化到双布局并承担全部校验；`SoftwareBackend::execute_blit_` 与 `pixel_addr_` 均改调公共实现，只保留写回；CMake `wrinkle_render_sw` 链接 `wrinkle_blit_sampler`。旧测试契约（BlockLinear→Unsupported）按新单一实现更新，并新增未知 Layout Unsupported 分支。
+- **W5 许可复核（8/15 定案）**：只读获取 8 项明确上游 LICENSE 原文（记录 commit/日期/原文哈希）；2 项 GitHub 搜索候选（libadrenotools=BSD-2-Clause、zbic=**GPL-2.0 高风险**）仅标注候选、不擅自定案；5 项无 cpmfile URL 保留待复核。更正 sirit=BSD-3-Clause（原记 MIT/Apache）、reshade=BSD-3-Clause（原记非标准）。R1.3 前置闭合。原文留存 `build/license-probe/`（gitignore 排除）。
+- **验证**：dev/vulkan 构建 0 警告；四预设全过；opt-in 设备测试全过；九锚点不变；`check-arch` 0 findings；合规 WARN 11→10 / 0 FAIL。
+- **诚实边界**：S2 未触发 CI；W5 仅 8 项定案（其余 7 项如实标注），zbic 候选 GPL-2.0 若确认为 cpmfile 指向则禁止引入。
+
 ## 历史变更（2026-10-22）
 
 - **代码微调（18:14–18:24）**：`aarch64_interpreter.cpp` 补 `CBZ/CBNZ`、RET/BR/BLR、NOP、LDR/STR；`bench_cpu.cpp`/`CMakePresets.json`/`bench/CMakeLists.txt` 收尾。

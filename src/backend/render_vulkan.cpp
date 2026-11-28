@@ -268,7 +268,10 @@ struct VulkanBackend::Impl {
                 return fail("vulkan: no physical device (probe)");
             }
         } else {
-            return fail("vulkan: device probe crashed host allocation");
+            // W3：透传 probe 的原始错误码与消息（Error.message 是静态字面量，
+            // probe 侧 make_error 的实参即字面量，可安全向上传递）；不再把
+            // 宿主内存分配等真实原因笼统改写为 "crashed host allocation"。
+            return std::unexpected(probed.error());
         }
         if (!open_loader(f)) {
             return fail("vulkan: loader unavailable");

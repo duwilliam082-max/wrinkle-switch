@@ -110,10 +110,14 @@ void test_sampler_validation() {
     fill_fixture(memory);
     constexpr u64 kOne = 1ULL << 32;
 
-    // BlockLinear / 非 RGBA8 → Unsupported。
+    // W4：BlockLinear 由唯一采样实现支持（与软件后端同语义）；
+    // 未知 Layout / 非 RGBA8 → Unsupported。
     rhi::Command block = make_blit(8, 8, kOne);
     block.src.layout = rhi::Layout::BlockLinear;
-    WRINKLE_CHECK_EQ(code_of(render::sample_blit_pixels(memory, block)),
+    WRINKLE_CHECK(render::sample_blit_pixels(memory, block).has_value());
+    rhi::Command bad_layout = make_blit(8, 8, kOne);
+    bad_layout.src.layout = static_cast<rhi::Layout>(99);
+    WRINKLE_CHECK_EQ(code_of(render::sample_blit_pixels(memory, bad_layout)),
                      StatusCode::Unsupported);
     rhi::Command bad_format = make_blit(8, 8, kOne);
     bad_format.dst.format = rhi::Format::Unknown;

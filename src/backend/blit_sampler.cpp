@@ -5,27 +5,49 @@
 
 #include <limits>
 
+#include "core/gpu/texture/swizzle.hpp"
+
 namespace wrinkle::render {
+
+u64 surface_pixel_addr(const rhi::SurfaceDesc& surface, u32 x, u32 y) noexcept {
+    if (surface.layout == rhi::Layout::Pitch) {
+        return surface.addr + static_cast<u64>(y) * surface.pitch + static_cast<u64>(x) * 4u;
+    }
+    return surface.addr +
+           gpu::texture::block_linear_offset(x, y, surface.width, 4u, surface.block_height_log2);
+}
 
 namespace {
 
 [[nodiscard]] Status validate(const rhi::SurfaceDesc& surface,
                               const gpu::Memory& memory) noexcept {
-    if (surface.format != rhi::Format::Rgba8Unorm ||
-        surface.layout != rhi::Layout::Pitch) {
+    if (surface.format != rhi::Format::Rgba8Unorm) {
         return std::unexpected(
-            make_error(StatusCode::Unsupported, "blit_sampler: requires RGBA8 Pitch surfaces"));
+            make_error(StatusCode::Unsupported, "blit_sampler: requires RGBA8 surfaces"));
     }
-    constexpr u64 kMaxU64 = std::numeric_limits<u64>::max();
-    const u64 row_bytes = static_cast<u64>(surface.width) * 4u;
-    if (surface.width == 0 || surface.height == 0 ||
-        static_cast<u64>(surface.pitch) < row_bytes ||
-        static_cast<u64>(surface.pitch) > kMaxU64 / surface.height) {
+    if (surface.width == 0 || surface.height == 0) {
         return std::unexpected(make_error(StatusCode::InvalidArgument,
                                           "blit_sampler: bad surface geometry"));
     }
-    return memory.check_range(surface.addr,
-                              static_cast<u64>(surface.pitch) * surface.height);
+    constexpr u64 kMaxU64 = std::numeric_limits<u64>::max();
+    if (surface.layout == rhi::Layout::Pitch) {
+        const u64 row_bytes = static_cast<u64>(surface.width) * 4u;
+        if (static_cast<u64>(surface.pitch) < row_bytes ||
+            static_cast<u64>(surface.pitch) > kMaxU64 / surface.height) {
+            return std::unexpected(make_error(StatusCode::InvalidArgument,
+                                              "blit_sampler: bad surface geometry"));
+        }
+        return memory.check_range(surface.addr,
+                                  static_cast<u64>(surface.pitch) * surface.height);
+    }
+    if (surface.layout == rhi::Layout::BlockLinear) {
+        return memory.check_range(
+            surface.addr,
+            gpu::texture::block_linear_size(surface.width, surface.height, 4u,
+                                            surface.block_height_log2));
+    }
+    return std::unexpected(
+        make_error(StatusCode::Unsupported, "blit_sampler: unknown surface layout"));
 }
 
 }  // namespace
@@ -82,7 +104,8 @@ Result<std::vector<u32>> sample_blit_pixels(const gpu::Memory& memory,
                 return std::unexpected(make_error(
                     StatusCode::OutOfRange, "blit_sampler: sampled col out of surface"));
             }
-            const u64 addr = command.src.addr + sample_y * command.src.pitch + sample_x * 4u;
+            const u64 addr = surface_pixel_addr(command.src, static_cast<u32>(sample_x),
+                                                static_cast<u32>(sample_y));
             auto pixel = memory.read32(addr);
             if (!pixel.has_value()) {
                 return std::unexpected(pixel.error());

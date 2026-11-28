@@ -20,8 +20,8 @@
 |---|---|---|---|
 | Vulkan-Headers | Apache-2.0 | ✅ 已知（低风险） | 核心（必备） |
 | VulkanMemoryAllocator | MIT | ✅ 已知（低风险） | 核心（单头文件） |
-| SPIRV-Headers | MIT / Khronos 条款 | ⚠️ **待复核** | 核心（SPIR-V 生成必需） |
-| sirit | MIT / Apache | ⚠️ **待复核** | 核心（若 D4=a） |
+| SPIRV-Headers | MIT（原文多分区均为 MIT / Public Domain-MIT） | ✅ 已核实（2026-11-28，见 §13） | 核心（SPIR-V 生成必需） |
+| sirit | BSD-3-Clause（原记载 MIT/Apache 有误） | ✅ 已核实（2026-11-28，见 §13） | 核心（若 D4=a） |
 | Vulkan-Validation-Layers | Apache-2.0 | ✅ 已知 | 仅 Debug 构建 |
 | spirv-tools | Apache-2.0 | ✅ 已知 | 可选（CI 校验） |
 
@@ -57,11 +57,11 @@
 | §5.1 用户批准 D1~D4 | ✅ | 用户明确指令"ADR 0008 批准了"；D1=a 立即 / D2=a 最小核心集 + Debug 校验层 / D3=a VMA / D4=a sirit（**以许可复核通过为条件**） |
 | 本文档状态 → 已接受 | ✅ | 本刀完成 |
 | R1.1 → ✅ / S2 解锁 | ✅ | `m3-remaining-tasks.md`、`r-line-migration.md` 同步 |
-| **§5.2 两项上游 LICENSE 人工复核** | ⚠️ **未完成（用户动作）** | 本机无 SPIRV-Headers / sirit 源码与 LICENSE 文件；**不得虚构复核结论**。按 §2 红线，这两项在**各自引入前**必须完成复核并回填 `deps-license.csv`。R1.2 只引入已核实许可的 Vulkan-Headers（+按需 VMA），不触碰这两项，故 R1.2 不因此阻塞；R1.3（SPIR-V 生成）是硬门禁 |
+| **§5.2 两项上游 LICENSE 人工复核** | ✅ 已完成（2026-11-28，用户指令 + 上游原文比对；见 §13） | 当时本机无源码与 LICENSE，故原判定为「未完成」——该历史记录保留。现已按用户指令只读获取上游 LICENSE 原文并逐项比对（SPIRV-Headers @ f6f78c71 = MIT；sirit @ 7b9a59b7 = BSD-3-Clause），结论回填 `deps-license.csv`；R1.3 硬门禁的两项前置已闭合 |
 
 **分阶段引入决议**（落实"渐进式"，不改变 D1~D4）：
 - R1.2 Step 0/1：仅 Vulkan-Headers（Apache-2.0 已核实）；VMA 在需要显存分配时引入（MIT 已核实）；
-- R1.3 前：完成 SPIRV-Headers / sirit 的 LICENSE 复核；若 sirit 复核不通过，按 D4 降级为自写编码器；
+- R1.3 前：完成 SPIRV-Headers / sirit 的 LICENSE 复核（**2026-11-28 已闭合**：MIT / BSD-3-Clause 均宽松，D4 降级条件不成立，见 §13）；原「若复核不通过则自写编码器」条件未触发；
 - 依赖计数随实际引入递增，`≤15` 红线持续有效。
 
 ## 6. 环境就绪度补充（2026-11-05，只读探测；不改变本 ADR 状态）
@@ -140,3 +140,19 @@
 **验证**：`test_gpu.cpp::test_backend_capability_negotiation`（矩阵 / bind 期 / 早失败且 `submit_count()==0` / 软件后端同命令仍成功）；`test_vulkan_backend.cpp` offline 契约固定两后端能力矩阵。
 
 **诚实边界**：这是**能力协商**而非补齐 Vulkan 的 BlockLinear 执行能力——选 Vulkan + BlockLinear 仍在提交前明确失败；真正等价需 M-A2 的 VkImage 布局路径。原稿 v0 边界声明继续有效，只是拒绝时机提前且由接口统一给出。
+
+## 13. 依赖许可核查（W5，2026-11-28）
+
+> 用户指令「完成 deps-license.csv 中剩余 15 行待复核条目的许可核查并更新状态」。按**只读获取上游 LICENSE 原文 + 逐项比对 + 记录 commit/日期/原文哈希**执行，原文留存于 `build/license-probe/`（被 .gitignore 排除，可复核）。
+
+| 类别 | 项数 | 处理 |
+|---|---|---|
+| 上游明确指定 + 原文已取 | **8** | 状态改为「已核实（原文比对 2026-11-28 @ commit）」：cpp-jwt=MIT、cubeb=ISC、frozen=Apache-2.0、SPIRV-Headers=MIT（各分区均 MIT/Public Domain-MIT，无 Apache 分区）、sirit=**BSD-3-Clause**、oaknut=MIT、biscuit=MIT、reshade=**BSD-3-Clause** |
+| GitHub 搜索候选（cpmfile 未明确指定） | **2** | libadrenotools 候选 `bylaws/libadrenotools`=BSD-2-Clause；zbic 候选 `kinnay/zbic`=**GPL-2.0（高风险）**；状态标注「待复核（候选原文已取，cpmfile 指向待确认）」，**不擅自定案** |
+| 来源不足 | **5** | linkernsbypass / lagoon / tzdb·nx_tzdb / nx_tzdb / Lua·Python：工作区无 cpmfile 具体 URL 或实现未选定，保留「待复核（来源不足）」并写明需补地址，**不虚构结论** |
+
+**两处更正**：CSV 原记 sirit 为「MIT/Apache」、reshade 为「非标准开源许可」，与上游原文不符，已分别更正为 BSD-3-Clause（附 commit 与哈希）。
+
+**R1.3 前置结论**：SPIRV-Headers（MIT）与 sirit（BSD-3-Clause）均为宽松许可，§5.2 硬门禁闭合；D4 的「复核不通过则自写编码器」条件未触发。**未宣称 15 项全部定案**——仅 8 项有明确上游证据闭合，其余 7 项如实标注待确认/来源不足。
+
+**可复核性**：每项记录上游 HEAD commit（如 SPIRV-Headers `f6f78c71`、sirit `7b9a59b7`）与原文 SHA256 前缀；`check-licenses.py` 由 11 WARN 降至 10 WARN，0 FAIL。

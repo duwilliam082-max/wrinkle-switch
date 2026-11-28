@@ -202,7 +202,7 @@ target_include_directories(wrinkle_render_sw PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(wrinkle_render_sw PUBLIC wrinkle_gpu wrinkle_rhi wrinkle_shader
-        wrinkle_core_interface wrinkle_warnings)
+        wrinkle_blit_sampler wrinkle_core_interface wrinkle_warnings)
 
 # ---------------------------------------------------------------- Blit 采样纯函数（无 GPU 依赖）
 # 与 SoftwareBackend::execute_blit_ 同式，供 Vulkan 后端与单元测试共用；

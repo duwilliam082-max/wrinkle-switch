@@ -877,3 +877,16 @@ $env:WRINKLE_VULKAN_DEVICE_TESTS = "1"
 - **契约与约束**：`supports` 只表达能力集合（不是「接受后静默降级」），数值等价仍由黄金用例保证；新增 Layout 取值时 pure virtual 强迫所有实现显式更新，能力矩阵由单测固定——防同类边界泄漏复发的主要机制。
 - **保持功能不变**：软件后端同命令流仍成功；四预设、opt-in 设备测试、九锚点、zeta 黄金 `0xDFCB3795C607C825` 全部保持。
 - **诚实边界**：这是协商早失败而非补齐 Vulkan 的 BlockLinear 执行能力；真正等价需要 M-A2 的 VkImage 布局路径。决策见 ADR 0008 §12。
+
+### 11.9 S1/S2/W2–W5 批量处理（2026-11-28，用户指令）
+
+| 项 | 状态 | 结果 |
+|---|---|---|
+| **S1 未提交** | ✅ 已关闭 | 提交 `6476bcd`（19 modified + 6 untracked = 25 文件，1566 insertions，含新增文件；工作区干净）。用户看到的 1102 是不含 untracked 的 diff 统计 |
+| **S2 CI 端到端负向验证** | ⛔ **外部阻塞（未完成）** | `git remote -v` 为空、`gh` 不可执行（Permission denied）——无远程仓库与认证，本机无法推送 PR 或触发 GitHub Actions。需用户提供 remote URL 与认证后执行：推送 → 开 PR → 核对四个 job；**未虚构 CI 结果** |
+| **W2 Draw 8 MiB 分配** | ✅ 已关闭 | `draw_raster.cpp` 去掉两处整面分配，改为按命令引用区域（目标面/顶点/索引/着色器）紧凑镜像 + 地址重映射；索引绘制先读索引缓冲求最大顶点号避免按 2^32 上界镜像；`draw_raster indexed quad: mirror covers index buffer` 用例通过 |
+| **W3 probe 错误透传** | ✅ 已关闭 | `render_vulkan.cpp::initialize` 的 probe 失败分支由笼统 `fail("crashed host allocation")` 改为 `std::unexpected(probed.error())`，原始错误码与消息向上传递（`Error.message` 静态字面量安全） |
+| **W4 blit 双实现** | ✅ 已关闭 | `blit_sampler::surface_pixel_addr` 成为唯一寻址实现（Pitch/BlockLinear 双布局）；`SoftwareBackend::execute_blit_` 改调 `sample_blit_pixels`，只保留写回；软件后端 `pixel_addr_` 亦调公共函数；CMake 单向链接。测试契约相应更新（BlockLinear 从 Unsupported 改为成功 + 未知 Layout Unsupported） |
+| **W5 许可复核** | 🟡 **部分完成（8/15 定案）** | 只读获取 8 项上游 LICENSE 原文并绑定 commit/日期/原文哈希；2 项 GitHub 搜索候选（libadrenotools=BSD-2、zbic=**GPL-2.0 高风险**）标注待确认 cpmfile 指向；5 项来源不足保留待复核。更正 sirit/reshade 实为 BSD-3-Clause。R1.3 两前置（SPIRV-Headers MIT / sirit BSD-3）闭合。详见 ADR 0008 §13 |
+
+**全量零失败**：`dev-check --with-vulkan` ALL PASS；四预设全过；九锚点不变；`check-arch` 0 findings；合规 WARN 11→10 / 0 FAIL。所有改动在 S1 提交之后产生，另行提交。
