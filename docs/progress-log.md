@@ -502,3 +502,10 @@ python scripts/dev-check.py --update-baseline   # 把本次实测写入 bench/ba
   - 合规：`scan-assets.py` 0 findings、`check-licenses.py` 0 failure。
 - **新发现既有缺陷 WRINKLE-4（非本切片引入）**：`cxx23-fallback` 预设构建失败于 `src/core/kernel/service_registry.hpp:59`（`std::unordered_map` 触发 GCC 16.1 libstdc++ C++23 静态断言）。时间戳证据：该文件 2026-10-25 01:27 落地，cxx23-fallback 上次验证绿为 10-22（早于其存在）；编译在 kernel 即失败、未达 loader。已登记进规格 §6，修复待授权（建议改线性表/DispatchTable，与项目零 if-else 表驱动哲学一致）。
 - **边界（诚实记录）**：REUSE lint 与 asan/tsan 依赖 CI（本地无 reuse 工具/MSYS2 不支持 sanitizer）；固件权限拒绝子树（规格 §4 场景 13）本机不可稳定模拟，列接受差距。
+## 近期变更（2026-11-29 · S2/W5 外部项闭环与 CI 全绿）
+
+- **S2 CI 端到端负向验证闭合**：用户提供 GitHub remote（`duwilliam082-max/wrinkle-switch`），推送基线后开 PR #1（分支 `verify/format-gate`，故意追加违反 clang-format 的声明）→ `license + asset gates` job 真实失败，CI 日志 `FAIL src/app/main.cpp 不符合 .clang-format` + `check-format: 1 个文件不合规`，退出码 1——证明格式门禁在 PR 上真实生效。PR 已关闭、临时分支已删除。
+- **CI 全绿（9/9）**：连续修复 4 个由真实 Actions 暴露的配置缺陷——① asan/tsan 下 `try_resolve_fast` 硬预算 3ns 误杀（Debug 放宽到 20ns，与 cpu bench 同模式）；② `windows-msvc` 缺 buildPreset（CMakePresets.json 补上）；③ `bench_memory.cpp` 旧 ternary 格式不合规（clang-format 18.1.8 格式化）；④ REUSE.toml `version="1.0"` 类型错误 + 缺 LICENSES 目录（version=1 + 补 MIT/Apache-2.0 全文 + reuse-action v4→v6 匹配 schema）。最新 run `34dbae9` conclusion=success，9 个 job 全绿。
+- **W5 七项许可复核闭合**：从 `third_party/reference/eden/cpmfile.json` 提取精确 repo/commit，逐项抓取上游 LICENSE 原文核实：libadrenotools=BSD-2-Clause @8ba23b42d7、linkernsbypass=BSD-2-Clause @aa3975893d、lagoon=MIT @1.0.0（旧"来源不足"三项补全）；zbic=GNU GPL v2 @11b08f27 已逐字核对 → 判定禁止引入（与 MIT/Apache 冲突；已有 MIT 的 bc_decoder 替代）。保留 3 项：tzdb_to_nx 上游 404、nx_tzdb externals 无 URL、Lua/Python 尚未选定——均属未引入且来源不足，不虚构结论。`check-licenses.py` 0 failure，8 warning（均为未引入项）。
+- **文档同步**：`docs/remediation-plan.md` §11.9 的 S2/W5 状态由"外部阻塞/部分完成"改为"已完成"，`docs/deps-license.csv` 更新 4 行定案结论，`docs/code-audit-2026-11-17.md` 保留历史审计记录不改。
+- **验证**：`dev-check.py` ALL PASS、`check-arch.py` 0 findings、`reuse lint` 144/144、9 锚点逐位不变、覆盖率 85.80%（≥84% 门禁）。

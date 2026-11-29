@@ -32,10 +32,10 @@ moltenvk,cpmfile KhronosGroup/MoltenVK,Apache-2.0,已知,低,macOS 兜底（本�
 libusb,cpmfile,LGPL-2.1,已知,中高,动态链接可接受；建议做成可选插件以隔离 LGPL
 quazip,cpmfile,LGPL-2.1,已知,中高,仅压缩容器用，可裁剪或用 zlib 自研替代
 gamemode,cpmfile FeralInteractive/gamemode,BSD-3-Clause,已知,低,Linux 性能提示，可选
-libadrenotools,cpmfile,BSD-2-Clause（候选 bylaws/libadrenotools @ 8fae8ce2）,待复核（候选原文已取 2026-11-28 @ 8fae8ce2，cpmfile 指向待确认）,低,Android 专用，本项目暂不涉及；原文核查：候选原文 BSD-2-Clause；须确认 cpmfile 指向后定案
-linkernsbypass,cpmfile,待复核,待复核（来源不足）,中,Android 专用；建议不使用；来源不足：工作区无 cpmfile 具体 URL，GitHub 搜索无精确匹配；须补充上游地址后复核（未虚构结论）
-lagoon,cpmfile,待复核,待复核（来源不足）,中,用途需确认后评估；来源不足：工作区无 cpmfile 具体 URL；须补充上游地址后复核（未虚构结论）
-zbic,cpmfile,GPL-2.0（候选 kinnay/zbic @ 11b08f27）,待复核（候选原文已取 2026-11-28 @ 11b08f27，cpmfile 指向待确认）,中,用途需确认后评估；原文核查：候选原文为 GPL-2.0：若指向此仓库则禁止引入（高风险）；须确认
+libadrenotools,cpmfile eden-emulator/libadrenotools@8ba23b42d7,BSD-2-Clause,已核实（上游 LICENSE 原文比对 2026-11-29 @ 8ba23b42d7；cpmfile.json 指向确认）,低,Android 专用，本项目暂不涉及；原文为 BSD-2-Clause 宽松；cpmfile 指向已由 third_party/reference/eden/cpmfile.json 确认（差异：旧候选 8fae8ce2 作废）
+linkernsbypass,cpmfile bylaws/liblinkernsbypass@aa3975893d,BSD-2-Clause,已核实（上游 LICENSE 原文比对 2026-11-29 @ aa3975893d；cpmfile.json 指向确认）,低,Android 专用；原文为 BSD-2-Clause 宽松（旧记录'来源不足'已由 cpmfile.json 补全）；本项目暂不涉及
+lagoon,cpmfile loongson-community/lagoon@1.0.0,MIT,已核实（上游 LICENSE 原文比对 2026-11-29 @ 1.0.0；cpmfile.json 指向确认）,低,用途仍待评估；原文为 MIT 宽松（旧记录'来源不足'已由 cpmfile.json 补全）
+zbic,cpmfile kinnay/zbic@11b08f2712264bbed731545085cbd9702096ceb7,GPL-2.0,已核实（上游 LICENSE 原文比对 2026-11-29 @ 11b08f27；cpmfile.json 指向确认）,高,**禁止引入**：上游 LICENSE 原文为 GNU GPL v2（已逐字核对），与本项目 MIT OR Apache-2.0 目标冲突；用途（BCN 解码）已有 MIT 的 bc_decoder 替代
 reshade,cpmfile crosire/reshade,BSD-3-Clause（原记载非标准有误）,已核实（上游 LICENSE 原文比对 2026-11-28 @ e8790ad1）,高,画质插件；本项目应以自有插件机制替代；原文核查：许可证风险降为低；用途仍建议自有插件机制
 discord-rpc 等 UI 增强,见 CMakeLists,MIT,已知,低,降级为插件
 tzdb / nx_tzdb,cpmfile + externals,待复核,待复核（来源不足）,中,时区数据，可延后；来源不足：工作区无 cpmfile 具体 URL；须补充上游地址后复核（未虚构结论）

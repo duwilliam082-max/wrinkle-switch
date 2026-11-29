@@ -883,11 +883,11 @@ $env:WRINKLE_VULKAN_DEVICE_TESTS = "1"
 | 项 | 状态 | 结果 |
 |---|---|---|
 | **S1 未提交** | ✅ 已关闭 | 提交 `6476bcd`（19 modified + 6 untracked = 25 文件，1566 insertions，含新增文件；工作区干净）。用户看到的 1102 是不含 untracked 的 diff 统计 |
-| **S2 CI 端到端负向验证** | ⛔ **外部阻塞（未完成）** | `git remote -v` 为空、`gh` 不可执行（Permission denied）——无远程仓库与认证，本机无法推送 PR 或触发 GitHub Actions。需用户提供 remote URL 与认证后执行：推送 → 开 PR → 核对四个 job；**未虚构 CI 结果** |
+| **S2 CI 端到端负向验证** | ✅ **已完成（2026-11-29）** | 用户提供 GitHub remote（`duwilliam082-max/wrinkle-switch`）并推送后开 PR #1（分支 `verify/format-gate`，故意追加一条违反 clang-format 的声明）：`license + asset gates` job 真实失败，CI 日志 `FAIL src/app/main.cpp 不符合 .clang-format` + `check-format: 1 个文件不合规`，退出码 1——证明格式门禁在 PR 上真实生效，非本机模拟。PR 已关闭、临时分支已删除；后续修复（asan/tsan bench 预算、windows-msvc preset、REUSE v6）均由真实 Actions 9/9 全绿验证 |
 | **W2 Draw 8 MiB 分配** | ✅ 已关闭 | `draw_raster.cpp` 去掉两处整面分配，改为按命令引用区域（目标面/顶点/索引/着色器）紧凑镜像 + 地址重映射；索引绘制先读索引缓冲求最大顶点号避免按 2^32 上界镜像；`draw_raster indexed quad: mirror covers index buffer` 用例通过 |
 | **W3 probe 错误透传** | ✅ 已关闭 | `render_vulkan.cpp::initialize` 的 probe 失败分支由笼统 `fail("crashed host allocation")` 改为 `std::unexpected(probed.error())`，原始错误码与消息向上传递（`Error.message` 静态字面量安全） |
 | **W4 blit 双实现** | ✅ 已关闭 | `blit_sampler::surface_pixel_addr` 成为唯一寻址实现（Pitch/BlockLinear 双布局）；`SoftwareBackend::execute_blit_` 改调 `sample_blit_pixels`，只保留写回；软件后端 `pixel_addr_` 亦调公共函数；CMake 单向链接。测试契约相应更新（BlockLinear 从 Unsupported 改为成功 + 未知 Layout Unsupported） |
-| **W5 许可复核** | 🟡 **部分完成（8/15 定案）** | 只读获取 8 项上游 LICENSE 原文并绑定 commit/日期/原文哈希；2 项 GitHub 搜索候选（libadrenotools=BSD-2、zbic=**GPL-2.0 高风险**）标注待确认 cpmfile 指向；5 项来源不足保留待复核。更正 sirit/reshade 实为 BSD-3-Clause。R1.3 两前置（SPIRV-Headers MIT / sirit BSD-3）闭合。详见 ADR 0008 §13 |
+| **W5 许可复核** | ✅ **主体完成（12/15 定案，3 项合理保留）** | R1.3 两前置（SPIRV-Headers MIT / sirit BSD-3-Clause）早前闭合。2026-11-29 从 `third_party/reference/eden/cpmfile.json` 提取精确 repo/commit，并逐项抓取上游 LICENSE 原文核实：libadrenotools=BSD-2-Clause @8ba23b42d7、linkernsbypass=BSD-2-Clause @aa3975893d、lagoon=MIT @1.0.0（三项旧'来源不足'均补全）；**zbic=GNU GPL v2 @11b08f27——已逐字核对，判定禁止引入**（与 MIT/Apache 冲突，已有 MIT 的 bc_decoder 替代）。保留 3 项：tzdb_to_nx 上游 404（无法核实）、nx_tzdb externals 无 URL、Lua/Python 尚未选定实现——均属'未引入且来源不足'，不虚构结论。`check-licenses.py` 0 failure |
 
 **全量零失败**：`dev-check --with-vulkan` ALL PASS；四预设全过；九锚点不变；`check-arch` 0 findings；合规 WARN 11→10 / 0 FAIL。所有改动在 S1 提交之后产生，另行提交。
 
@@ -916,4 +916,4 @@ $env:WRINKLE_VULKAN_DEVICE_TESTS = "1"
 - **负向验证**：临时把首帧黄金值末位改 1 → 重新构建后 `ctest -R wrinkle_integration_tests` 退出 8（**必须失败**）；恢复后退出 0。过程中首次脚本因 PATH 问题在恢复前崩溃、污染了断言文件——立即发现并恢复，改用 `try/finally` 重做（诚实记录）。
 - **锚点**：重构后与旧二进制输出逐位一致（九项全部），双跑一致；覆盖率 3602/4201 = 85.74%。
 - **验收对照**：main ≤200 ✅（14）；每个抽出场景至少一条断言 ✅（九哈希 + sum + backend + trace）；ctest 5→6 ✅；负向验证 ✅；锚点不变 ✅。
-- **剩余外部项**：S2（CI 真实 PR）、W5 七项许可仍待用户提供输入；清单 §7 八刀全部完成。
+- **外部项闭环**：S2 已由真实 PR #1 负向验证闭合（CI 日志为证）；W5 七项中 4 项已定案（含 zbic GPL-2.0 禁止引入），3 项因上游不可达/未选定合理保留待复核。清单 §7 八刀全部完成，无剩余外部输入依赖。
