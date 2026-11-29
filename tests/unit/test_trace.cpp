@@ -187,10 +187,66 @@ void test_save_load_and_diff() {
     std::remove(path);
 }
 
+// P2-7/P2-13：GPU/Frame 序号独立字段 + v2 格式头一次切换。
+void test_trace_format_v2() {
+    TraceEvent gpu{};
+    gpu.kind = TraceEventKind::Gpu;
+    gpu.gpu_seq = 7;
+    gpu.gpu_method = 0x123;
+    gpu.gpu_subchannel = 2;
+    gpu.gpu_argument = 0xAB;
+    const std::string gpu_line = trace_line(gpu);
+    WRINKLE_CHECK(gpu_line.starts_with("G seq=7 "));
+    WRINKLE_CHECK(gpu_line.find("tick=") == std::string::npos);
+
+    TraceEvent frame{};
+    frame.kind = TraceEventKind::Frame;
+    frame.gpu_seq = 8;
+    frame.frame_id = 9;
+    frame.frame_hash = 0x1234;
+    WRINKLE_CHECK(trace_line(frame).starts_with("F seq=8 "));
+
+    TraceEvent svc{};
+    svc.kind = TraceEventKind::Svc;
+    svc.tick = 3;
+    WRINKLE_CHECK(trace_line(svc).starts_with("S 3 "));  // 内核仍用 tick
+
+    const char* path = "wrinkle_trace_v2_test.txt";
+    const std::vector<std::string> lines{trace_line(gpu), trace_line(frame)};
+    WRINKLE_CHECK(save_trace_lines(path, lines).has_value());
+    auto loaded = load_trace_lines(path);
+    WRINKLE_CHECK(loaded.has_value());
+    WRINKLE_CHECK_EQ(loaded->size(), lines.size());
+    WRINKLE_CHECK_EQ((*loaded)[0], gpu_line);
+    std::remove(path);
+
+    // v1 归档 / 无格式头：明确报错，不做双格式静默兼容。
+    path = "wrinkle_trace_v1_test.txt";
+    std::FILE* file = std::fopen(path, "wb");
+    WRINKLE_CHECK(file != nullptr);
+    std::fputs("# wrinkle-trace v1\nG 7 sub=2 m=0x123 v=0x000000AB\n", file);
+    std::fclose(file);
+    auto old = load_trace_lines(path);
+    WRINKLE_CHECK(!old.has_value());
+    WRINKLE_CHECK_EQ(old.error().code, StatusCode::InvalidArgument);
+    std::remove(path);
+
+    path = "wrinkle_trace_noheader_test.txt";
+    file = std::fopen(path, "wb");
+    WRINKLE_CHECK(file != nullptr);
+    std::fputs("G 7 sub=2 m=0x123 v=0x000000AB\n", file);
+    std::fclose(file);
+    auto no_header = load_trace_lines(path);
+    WRINKLE_CHECK(!no_header.has_value());
+    WRINKLE_CHECK_EQ(no_header.error().code, StatusCode::InvalidArgument);
+    std::remove(path);
+}
+
 }  // namespace
 
 int run_trace_suite() {
     test_record_and_replay();
+    test_trace_format_v2();
     test_save_load_and_diff();
     test_replay_truncation();
     return wrinkle::test::failure_counter();

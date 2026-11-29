@@ -25,6 +25,12 @@ namespace wrinkle::render {
 /// 这是两个后端与软件光栅共用的**唯一**寻址实现，禁止再写第二份。
 [[nodiscard]] u64 surface_pixel_addr(const rhi::SurfaceDesc& surface, u32 x, u32 y) noexcept;
 
+/// P2-6：判定两个表面的显存区间是否相交（Pitch / BlockLinear 均按实际占用
+/// 字节计算）。调用前须已完成 validate（保证 addr+span 不越界）。共享实现，
+/// 软件后端与 Vulkan staging 路径同口径，禁止再写第二份。
+[[nodiscard]] bool blit_surfaces_overlap(const rhi::SurfaceDesc& src,
+                                         const rhi::SurfaceDesc& dst) noexcept;
+
 /// 输出 dst_rect.w × dst_rect.h 个 u32 像素（行优先连续），可直接作为 staging 内容。
 /// 失败时返回与 SoftwareBackend 同语义的错误码，且不产生部分结果。
 [[nodiscard]] Result<std::vector<u32>> sample_blit_pixels(

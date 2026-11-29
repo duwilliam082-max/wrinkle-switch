@@ -396,6 +396,15 @@
 - **验证**：dev/vulkan 构建 0 警告；四预设全过；opt-in 设备测试全过；九锚点不变；`check-arch` 0 findings；合规 WARN 11→10 / 0 FAIL。
 - **诚实边界**：S2 未触发 CI；W5 仅 8 项定案（其余 7 项如实标注），zbic 候选 GPL-2.0 若确认为 cpmfile 指向则禁止引入。
 
+## 近期变更（2026-11-28 · 第 6 刀 P2-6 / P2-7 / P2-13，零资产）
+
+- **触发**：用户「不提供额外信息，继续推进」——S2（需 remote/认证）与 W5 剩余 7 项（需 cpmfile URL）属外部阻塞，按 §7 顺序推进第 6 刀，保持进度不停滞。
+- **P2-6 重叠 blit**：方案 A。W4 合并后只剩一份采样实现，在 `sample_blit_pixels` 加共享 `blit_surfaces_overlap`（Pitch/BlockLinear 实际区间相交判定）→ `Unsupported`；软件后端经 `execute_blit_` 自动同口径。用例：同表面 / 部分相交 → Unsupported；地址相邻不重叠 → 成功。
+- **P2-7 + P2-13 轨迹语义与格式**：方案 B + v2 一次切换。`TraceEvent` 加 `gpu_seq`，`tick` 仅内核虚拟时钟；Gpu/Frame 行输出 `seq=`；`kTraceFormatHeader` 单一导出，保存端共用，加载端对版本不匹配/缺失明确报错（diff 透传）；落地 `docs/trace-format-v2.md`（v1 归档转换与迁留）。
+- **过程修正**：构建曾因 `TraceRecorder` 残留旧 `kTraceHeader` 失败；修复前显示的「all suites OK」是旧二进制结果，不作数，重建后复验通过。
+- **验证**：dev/vulkan 构建 0 警告；四预设与 opt-in 设备测试全过；九锚点不变；`check-arch` 0 findings；合规 0 FAIL。
+- **诚实边界**：轨迹格式 v1→v2 为不可逆切换，旧归档须按文档转换；S2 仍未触发 CI、W5 7 项仍待外部输入（未虚构）。
+
 ## 历史变更（2026-10-22）
 
 - **代码微调（18:14–18:24）**：`aarch64_interpreter.cpp` 补 `CBZ/CBNZ`、RET/BR/BLR、NOP、LDR/STR；`bench_cpu.cpp`/`CMakePresets.json`/`bench/CMakeLists.txt` 收尾。

@@ -44,7 +44,8 @@ Status Gpu::set_render_target(const rhi::SurfaceDesc& desc) noexcept {
 
 Status Gpu::emit_(TraceEvent& event) noexcept {
     ++event_seq_;
-    event.tick = event_seq_;
+    // P2-7：GPU/Frame 事件使用独立序号字段；tick 只保留内核虚拟时钟语义。
+    event.gpu_seq = event_seq_;
     if (trace_sink_ == nullptr) {
         return {};
     }

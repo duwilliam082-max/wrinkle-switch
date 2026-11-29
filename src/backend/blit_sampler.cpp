@@ -52,6 +52,20 @@ namespace {
 
 }  // namespace
 
+bool blit_surfaces_overlap(const rhi::SurfaceDesc& src,
+                           const rhi::SurfaceDesc& dst) noexcept {
+    const auto span = [](const rhi::SurfaceDesc& surface) noexcept -> u64 {
+        if (surface.layout == rhi::Layout::BlockLinear) {
+            return gpu::texture::block_linear_size(surface.width, surface.height, 4u,
+                                                    surface.block_height_log2);
+        }
+        return static_cast<u64>(surface.pitch) * surface.height;
+    };
+    const u64 src_end = src.addr + span(src);
+    const u64 dst_end = dst.addr + span(dst);
+    return src.addr < dst_end && dst.addr < src_end;
+}
+
 Result<std::vector<u32>> sample_blit_pixels(const gpu::Memory& memory,
                                             const rhi::Command& command) noexcept {
     if (auto check = validate(command.src, memory); !check.has_value()) {
@@ -59,6 +73,12 @@ Result<std::vector<u32>> sample_blit_pixels(const gpu::Memory& memory,
     }
     if (auto check = validate(command.dst, memory); !check.has_value()) {
         return std::unexpected(check.error());
+    }
+    // P2-6：重叠拷贝会先写后读污染源数据（非 memmove 语义）；断言式拒绝。
+    // 共享实现保证两后端同错误码（软件后端 execute_blit_ 也走本函数）。
+    if (blit_surfaces_overlap(command.src, command.dst)) {
+        return std::unexpected(make_error(
+            StatusCode::Unsupported, "blit_sampler: overlapping src/dst surfaces"));
     }
     const rhi::Rect& sr = command.src_rect;
     const rhi::Rect& dr = command.dst_rect;

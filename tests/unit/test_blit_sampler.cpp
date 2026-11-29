@@ -151,6 +151,20 @@ void test_sampler_validation() {
     src_out.src.addr = memory.size() - 8;
     WRINKLE_CHECK_EQ(code_of(render::sample_blit_pixels(memory, src_out)),
                      StatusCode::OutOfRange);
+
+    // P2-6：重叠拷贝（同表面 / 区间部分相交）→ Unsupported；
+    // 地址相邻但不重叠仍成功（负向验证，防止把“相邻”误判为重叠）。
+    rhi::Command same = make_blit(8, 8, kOne);
+    same.dst.addr = same.src.addr;
+    WRINKLE_CHECK_EQ(code_of(render::sample_blit_pixels(memory, same)),
+                     StatusCode::Unsupported);
+    rhi::Command partial = make_blit(8, 8, kOne);
+    partial.dst.addr = partial.src.addr + 512;
+    WRINKLE_CHECK_EQ(code_of(render::sample_blit_pixels(memory, partial)),
+                     StatusCode::Unsupported);
+    rhi::Command adjacent = make_blit(8, 8, kOne);
+    adjacent.dst.addr = adjacent.src.addr + kSrcPitch * kSrcHeight;
+    WRINKLE_CHECK(render::sample_blit_pixels(memory, adjacent).has_value());
 }
 
 }  // namespace

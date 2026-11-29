@@ -41,7 +41,9 @@ enum class TraceEventKind : std::uint8_t {
 /// 当前规模无需提前抽象。
 struct TraceEvent {
     TraceEventKind kind{};
-    std::uint64_t tick{0};  // 事件发生时的虚拟时钟
+    // 时间域（P2-7）：tick 仅用于内核事件，语义为 IScheduler 虚拟时钟；
+    // GPU/Frame 事件改填 gpu_seq（GPU 自身事件序号），两者不混用。
+    std::uint64_t tick{0};
     std::size_t thread{0};   // 当前线程下标（Switch 另用 from/to 记录）
 
     // Svc
@@ -61,7 +63,9 @@ struct TraceEvent {
     // Thread
     std::uint32_t state{0};  // ThreadState 枚举值
 
-    // Gpu（M3）：一次方法调用观测。tick 取 GPU 自身的事件序号（无内核时钟耦合）。
+    // Gpu / Frame（P2-7）：seq 取自 GPU 自身事件序号（无内核时钟耦合），
+    // 原实现误写进 tick 造成同一字段跨时间域混用，v2 起分离。
+    std::uint64_t gpu_seq{0};
     std::uint32_t gpu_method{0};
     std::uint32_t gpu_subchannel{0};
     std::uint32_t gpu_argument{0};
@@ -85,6 +89,10 @@ public:
     [[nodiscard]] virtual Status emit(const TraceEvent& event) noexcept = 0;
 };
 }  // namespace replay
+
+/// 轨迹格式版本头（P2-13：v1→v2 一次切换，不做双格式兼容）。
+/// v2：Gpu/Frame 行的序号字段从 tick= 改为 seq=；tick 仅保留内核语义。
+inline constexpr std::string_view kTraceFormatHeader{"# wrinkle-trace v2"};
 
 /// 事件的规范文本表示（确定性；记录 / 回放比较 / Differ 共用）。
 [[nodiscard]] std::string trace_line(const TraceEvent& event) noexcept;

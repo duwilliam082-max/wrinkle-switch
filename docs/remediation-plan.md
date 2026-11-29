@@ -84,14 +84,14 @@
 | P2-3 | ADR 0001–0006 缺号 | DOC | P2 | 决策可追溯 | `docs/adr/` 仅 0007、0008 | 文档/合规 | 未开始 | 0.2 刀 | §4 |
 | P2-4 | `width * 4u` u32 溢出（3 处） | BND/CORR | P2 | 边界 | 原：`width=0x40000000` 时乘积回绕为 0；**2026-11-17 三处已改 u64** | GPU/RHI | **已关闭**（4 条用例 + 锚点不变） | 0.2 刀 | §4、§11 |
 | P2-5 | `isa.hpp` 非法模式字符静默忽略 | BND/GUARD | P2 | 扩表安全 | 原：改 `x` 仍能编译；**2026-11-17 已改编译期失败** | CPU/内核 | **已关闭**（负向验证：注入后构建退出 1） | 0.2 刀 | §4、§11 |
-| P2-6 | 重叠 blit 静默产生错误结果 | CORR/BND | P2 | 正确性 | 同一显存内 src/dst 区间相交 | GPU/RHI | 未开始 | 0.5 刀 | §4 |
-| P2-7 | GPU 事件 `tick` 用自增序号，与内核虚拟时钟语义混用 | ARCH/DOC | P2 | 轨迹可读性 | 同一 sink 混合接收内核与 GPU 事件 | CPU/内核 | 未开始 | 0.5 刀 | §4 |
+| P2-6 | 重叠 blit 静默产生错误结果 | CORR/BND | P2 | 正确性 | 原：同显存 src/dst 相交静默污染；**2026-11-28 共享判定拒绝** | GPU/RHI | **已关闭**（重叠 Unsupported、相邻成功） | 0.5 刀 | §4、§11 |
+| P2-7 | GPU 事件 `tick` 用自增序号，与内核虚拟时钟语义混用 | ARCH/DOC | P2 | 轨迹可读性 | 原：同一 sink 混合接收内核与 GPU 事件；**2026-11-28 gpu_seq 分离** | CPU/内核 | **已关闭**（v2 格式一次切换） | 0.5 刀 | §4、§11 |
 | P2-8 | `pass_buffer_` 裸指针 + 隐式"同步提交"契约未写明 | ARCH | P2 | 后端契约 | 原：异步后端保存 `commands` 指针后延迟读取会悬垂；**2026-11-17 契约已写明 + ADR 0009** | GPU/RHI | **已关闭**（注释无强制力，M-A2 实施时评审须显式核对） | 0.2 刀 | §4、§11 |
 | **P2-9** | `draw_raster` 整面镜像 4 MiB/次的性能/内存边界与 Unsupported 路径无回归 | BND/PERF | P2 | 性能 / 异常覆盖 | 连续多帧 Draw；或 Draw 开启 depth_test | GPU/RHI | 未开始 | 0.3 刀 | §4（新增） |
 | **P2-10** | `gpu::Memory` 固定 4 MiB / NRO 镜像 64 MiB 上限 / 区域权限仅记录不强制 | BND/DEP | P2 | 地址边界 / 隔离 | 大镜像装载；向无 X 权限区域取指 | CPU/内核 | 未开始 | 0.5 刀 | §4（新增） |
 | **P2-11** | 后端能力不对等：软件后端支持 BlockLinear，Vulkan 仅 Pitch→Pitch | BND/ARCH | P2 | 组合路径 | 引擎绑定 BlockLinear 源后选 Vulkan 后端 | GPU/RHI | 未开始 | 0.3 刀 | §4（新增） |
 | **P2-12** | `copy_and_writeback_` 失败/超时路径无状态复位 | EXC | P2 | 后续命令污染 | `vkQueueSubmit` 失败或 fence 1 s 超时 | GPU/RHI | 未开始 | 0.3 刀 | §4（新增） |
-| **P2-13** | `TraceEvent` 增字段/格式变更的兼容策略未定义 | EXC/DEP | P2 | 已归档轨迹 | 实施 P2-7 B 方案后 diff 旧 trace | CPU/内核 | 未开始 | 0.2 刀 | §4（新增） |
+| **P2-13** | `TraceEvent` 增字段/格式变更的兼容策略未定义 | EXC/DEP | P2 | 已归档轨迹 | 原：旧 trace diff 行为未定义；**2026-11-28 v2 一次切换明确报错** | CPU/内核 | **已关闭**（v1→v2 说明落地） | 0.2 刀 | §4、§11 |
 | **P2-14** | 门禁口径不一致 + 生成基线跨机器 diff + REUSE 对 `_deps` 未验证 | DEP/GUARD | P2 | 守门可信度 | 本地 `dev-check --with-vulkan` 与 `ci.yml` 对比 | CI/工具链 | 未开始 | 0.3 刀 | §4（新增） |
 | P3-1a | `bits()` 的 `1u << (hi-lo+1)` 潜在 UB | BND | P3 | 健壮性 | 出现 32 位字段时 | CPU/内核 | 未开始 | 0.3 刀 | §5 |
 | P3-1b | `shift_value()` 32 位变体 imm6 语义偏离 | BND | P3 | 健壮性 | 32 位变体 `imm6 ∈ [32,63]` | CPU/内核 | 未开始 | —（与 a 同刀） | §5 |
@@ -435,7 +435,7 @@ cmake --build --preset dev; ctest --preset dev | Out-File .\build\ctest-before.t
 
 ### P2-6 重叠 blit 显式报错
 
-`CORR`/`BND` · `P2` · `未开始` · `GPU/RHI` · `0.5 刀`
+`CORR`/`BND` · `P2` · **已关闭（2026-11-28）** · `GPU/RHI` · `0.5 刀`
 
 - **背景**：`render_software.cpp::execute_blit_` 逐行逐像素从 src 读、向 dst 写；src/dst 若为同一显存的重叠区域，先写的像素会污染后续读取，静默产生非 memmove 语义的结果。
 - **影响范围**：guest 构造自拷贝命令时的画面正确性；**两个后端都需处理**——`blit_sampler.cpp`（Vulkan 侧纯函数）是独立实现，若只改软件后端，双后端黄金立刻分叉。
@@ -448,7 +448,7 @@ cmake --build --preset dev; ctest --preset dev | Out-File .\build\ctest-before.t
 
 ### P2-7 统一 GPU 轨迹 `tick` 语义
 
-`ARCH`/`DOC` · `P2` · `未开始` · `CPU/内核` · `0.5 刀`
+`ARCH`/`DOC` · `P2` · **已关闭（2026-11-28）** · `CPU/内核` · `0.5 刀`
 
 - **背景（定性修正）**：本轮实读 `src/core/kernel/trace.hpp`：第 44 行 `std::uint64_t tick{0}; // 事件发生时的虚拟时钟`，第 64 行又写「Gpu（M3）：一次方法调用观测。tick 取 GPU 自身的事件序号（无内核时钟耦合）」；`gpu.cpp:37-38` 把 `event.tick = event_seq_`。即**实现是有意设计，但同一字段的文档自相矛盾**，且同一 sink 混合接收内核事件（虚拟时钟）与 GPU/Frame 事件（序号）时无从区分时间域。
 - **影响范围**：轨迹可读性、`wrinkle_trace_diff` 的分叉定位、已归档 trace 的格式兼容。
@@ -522,7 +522,7 @@ cmake --build --preset dev; ctest --preset dev | Out-File .\build\ctest-before.t
 
 ### P2-13 【新增】`TraceEvent` 增字段/格式变更的兼容策略未定义
 
-`EXC`/`DEP` · `P2` · `未开始` · `CPU/内核` · `0.2 刀`
+`EXC`/`DEP` · `P2` · **已关闭（2026-11-28）** · `CPU/内核` · `0.2 刀`
 
 - **背景**：`TraceEvent` 是扁平 POD（A6 已文档化），`trace_line` 输出固定文本；P2-7 的 B 方案会给它加字段并改变 Gpu/Frame 行格式。已归档 trace 文件与 `wrinkle_trace_diff` 未定义跨格式行为。
 - **影响范围**：轨迹回放/差分工具链、历史归档、Record/Replay 回归网。
@@ -616,9 +616,9 @@ $env:WRINKLE_VULKAN_DEVICE_TESTS = "1"
 第 5 刀  P2-4 / P2-5 / P2-8   ✅ 2026-11-17 完成（三项全关闭）
          └─ 覆盖率 85.77%（--min 84）；负向验证见 §11.6（P2-5 注入后构建失败）
 
-第 6 刀  P2-6（重叠 blit）+ P2-7（tick 语义）+ P2-13（格式兼容）
-         └─ 依赖：P2-7 与 P2-13 必须同一刀；P2-6 需同步两处独立实现
-         └─ 同刀推进：P2-10（资源上限表，纯文档/用例）
+第 6 刀  P2-6 + P2-7 + P2-13   ✅ 2026-11-28 完成（三项全关闭）
+         └─ W4 合并后 P2-6 只剩共享实现一处，两后端自动同口径
+         └─ 格式 v1→v2 一次切换（docs/trace-format-v2.md）；九锚点不变
 
 第 7 刀  P2-2（README）+ P2-3（ADR 索引）      ← 纯文档，随时可做
          └─ 依赖：无
@@ -890,3 +890,14 @@ $env:WRINKLE_VULKAN_DEVICE_TESTS = "1"
 | **W5 许可复核** | 🟡 **部分完成（8/15 定案）** | 只读获取 8 项上游 LICENSE 原文并绑定 commit/日期/原文哈希；2 项 GitHub 搜索候选（libadrenotools=BSD-2、zbic=**GPL-2.0 高风险**）标注待确认 cpmfile 指向；5 项来源不足保留待复核。更正 sirit/reshade 实为 BSD-3-Clause。R1.3 两前置（SPIRV-Headers MIT / sirit BSD-3）闭合。详见 ADR 0008 §13 |
 
 **全量零失败**：`dev-check --with-vulkan` ALL PASS；四预设全过；九锚点不变；`check-arch` 0 findings；合规 WARN 11→10 / 0 FAIL。所有改动在 S1 提交之后产生，另行提交。
+
+### 11.10 第 6 刀 · P2-6 / P2-7 / P2-13（2026-11-28，三项已关闭）
+
+> 触发：用户「不提供额外信息，继续推进」——S2/W5 剩余项依赖外部输入，按 §7 顺序推进第 6 刀。
+
+- **P2-6 重叠 blit**：方案 A（断言式）。W4 合并后采样只有 `sample_blit_pixels` 一份实现，故只需在其中加共享判定 `blit_surfaces_overlap`（Pitch/BlockLinear 均按实际占用区间算相交），返回 `Unsupported`；软件后端经 `execute_blit_` 自动同口径。用例：同表面 / 部分相交 → `Unsupported`；地址相邻不重叠 → 成功（负向验证）。
+- **P2-7 tick 语义**：方案 B。`TraceEvent` 新增 `gpu_seq`；`tick` 注释改为「仅内核虚拟时钟」，`gpu.cpp::emit_` 改写 `gpu_seq`；Gpu/Frame 行输出 `seq=`，内核 S/I/W/T/P 行不变。
+- **P2-13 格式兼容**：`kTraceFormatHeader` 由 `trace.hpp` 单一导出（v2）；保存端共用写头；`load_trace_lines` 对版本头不匹配或缺失返回 `InvalidArgument`，diff 透传——一次切换、不做双格式。落地文件 `docs/trace-format-v2.md`（含 v1 归档转换口径与迁留说明）。
+- **测试**：`test_trace_format_v2` 断言 G/F 行 `seq=`、内核行 `tick`、v2 往返无损、v1 头与无头均明确报错；`test_blit_sampler` 新增重叠三用例。
+- **过程修正**：构建曾因 `TraceRecorder` 残留旧 `kTraceHeader` 失败（`trace.cpp:131`），定位后改为 `write_trace_header`；修复前显示的「all suites OK」是旧二进制结果、不作数，重建后复验才通过。
+- **全量**：dev/vulkan 构建 0 警告；四预设、opt-in 设备测试全过；九锚点不变；`check-arch` 0 findings；合规 0 FAIL。

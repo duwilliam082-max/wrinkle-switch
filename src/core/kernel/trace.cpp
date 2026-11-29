@@ -8,7 +8,15 @@
 
 namespace wrinkle {
 
-constexpr char kTraceHeader[] = "# wrinkle-trace v1\n";
+namespace {
+
+/// 单一事实来源：格式版本头由 trace.hpp 导出，保存端与加载端共用（P2-13）。
+void write_trace_header(std::FILE* file) noexcept {
+    std::fwrite(kTraceFormatHeader.data(), 1, kTraceFormatHeader.size(), file);
+    std::fputc('\n', file);
+}
+
+}  // namespace
 
 // 用 std::format 拼接：字段变宽时字符串自动扩容，绝不会像固定缓冲 vsnprintf 那样静默截断。
 std::string trace_line(const TraceEvent& e) noexcept {
@@ -29,10 +37,11 @@ std::string trace_line(const TraceEvent& e) noexcept {
         case TraceEventKind::Thread:
             return std::format("T {} {} st={}", e.tick, e.thread, e.state);
         case TraceEventKind::Gpu:
-            return std::format("G {} sub={} m=0x{:03X} v=0x{:08X}", e.tick, e.gpu_subchannel,
-                               e.gpu_method, e.gpu_argument);
+            return std::format("G seq={} sub={} m=0x{:03X} v=0x{:08X}", e.gpu_seq,
+                               e.gpu_subchannel, e.gpu_method, e.gpu_argument);
         case TraceEventKind::Frame:
-            return std::format("F {} frame={} hash=0x{:016X}", e.tick, e.frame_id, e.frame_hash);
+            return std::format("F seq={} frame={} hash=0x{:016X}", e.gpu_seq, e.frame_id,
+                               e.frame_hash);
         case TraceEventKind::Process:
             return std::format("P {} proc={} st={}", e.tick, e.thread, e.state);
     }
@@ -46,29 +55,54 @@ Result<std::vector<std::string>> load_trace_lines(const char* path) noexcept {
     }
     std::vector<std::string> lines;
     std::string line;
+    bool header_seen = false;
+    // P2-13：一次切换、不做双格式。格式头不匹配/缺失一律明确报错，
+    // 杜绝旧归档被静默当作新格式逐行比对而错位。
+    const auto consume = [&](std::string& text) noexcept -> bool {
+        if (!text.empty() && text.back() == '\r') {
+            text.pop_back();  // 兼容 \r\n
+        }
+        if (!text.empty() && text.front() == '#') {
+            if (text.starts_with("# wrinkle-trace") &&
+                std::string_view(text) != kTraceFormatHeader) {
+                return false;
+            }
+            if (text.starts_with("# wrinkle-trace")) {
+                header_seen = true;
+            }
+            text.clear();
+            return true;
+        }
+        if (!text.empty()) {
+            lines.push_back(std::move(text));
+        }
+        text.clear();
+        return true;
+    };
     int ch;
     // 逐字符读取：行长任意（std::string 自动扩容），不会被定长缓冲静默拆分。
     while ((ch = std::fgetc(file)) != EOF) {
         if (ch == '\n') {
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();  // 兼容 \r\n
+            if (!consume(line)) {
+                std::fclose(file);
+                return std::unexpected(make_error(
+                    StatusCode::InvalidArgument, "trace: unsupported format version"));
             }
-            if (!line.empty() && line.front() != '#') {
-                lines.push_back(std::move(line));
-            }
-            line.clear();
             continue;
         }
         line.push_back(static_cast<char>(ch));
     }
     // 处理末行（文件未以换行结尾的情形）
-    if (!line.empty() && line.back() == '\r') {
-        line.pop_back();
-    }
-    if (!line.empty() && line.front() != '#') {
-        lines.push_back(std::move(line));
+    if (!consume(line)) {
+        std::fclose(file);
+        return std::unexpected(make_error(
+            StatusCode::InvalidArgument, "trace: unsupported format version"));
     }
     std::fclose(file);
+    if (!header_seen) {
+        return std::unexpected(make_error(
+            StatusCode::InvalidArgument, "trace: missing format header"));
+    }
     return lines;
 }
 
@@ -77,7 +111,7 @@ Status save_trace_lines(const char* path, const std::vector<std::string>& lines)
     if (file == nullptr) {
         return std::unexpected(make_error(StatusCode::NotFound, "trace: cannot open for write"));
     }
-    std::fputs(kTraceHeader, file);
+    write_trace_header(file);
     for (const std::string& line : lines) {
         std::fputs(line.c_str(), file);
         std::fputc('\n', file);
@@ -94,7 +128,7 @@ Status TraceStore::emit(const TraceEvent& event) noexcept {
 TraceRecorder::TraceRecorder(const char* path) noexcept {
     file_ = std::fopen(path, "w");
     if (file_ != nullptr) {
-        std::fputs(kTraceHeader, file_);
+        write_trace_header(file_);
     }
 }
 
