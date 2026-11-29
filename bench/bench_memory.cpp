@@ -50,8 +50,12 @@ int main() {
     std::printf("bench.try_resolve_fast: %.3f ns/op (%llu ops)\n", result.ns_per_op,
                 static_cast<unsigned long long>(result.ops));
 
-    // 预算阈值（阶段二用真实基线替换当前占位值）
-    constexpr double kCurrentBudgetNs = 3.0;
+    // 预算阈值按构建类型由 CMake 注入：Debug（含 ASan/TSan）慢一个量级，
+    // Release/RelWithDebInfo 保持严格阈值。见 bench/CMakeLists.txt。
+#ifndef WRINKLE_MEMORY_BENCH_BUDGET_NS
+#define WRINKLE_MEMORY_BENCH_BUDGET_NS 3.0   // 直接编译时的保守默认值
+#endif
+    constexpr double kCurrentBudgetNs = WRINKLE_MEMORY_BENCH_BUDGET_NS;
     if (result.ns_per_op > kCurrentBudgetNs) {
         std::printf("[warn] exceeds budget %.1f ns/op\n", kCurrentBudgetNs);
         return 1;
