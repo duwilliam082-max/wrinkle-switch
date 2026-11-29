@@ -131,4 +131,6 @@ jobs:
         run: python scripts/check-format.py --require-tool --base "${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}"
 
       - name: REUSE lint
-        uses: fsfe/reuse-action@v4
+        # v6 内置 reuse 6.x，与 REUSE.toml 的 version = 1（整数）schema 一致；
+        # v4 内置 reuse 4.x 要求 version = "1.0"（字符串），两者不兼容。
+        uses: fsfe/reuse-action@v6
