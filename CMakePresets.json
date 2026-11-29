@@ -77,6 +77,7 @@
     { "name": "ubsan", "configurePreset": "ubsan" },
     { "name": "tsan", "configurePreset": "tsan" },
     { "name": "cxx23-fallback", "configurePreset": "cxx23-fallback" },
+    { "name": "windows-msvc", "configurePreset": "windows-msvc" },
     { "name": "coverage", "configurePreset": "coverage" },
     { "name": "vulkan", "configurePreset": "vulkan" }
   ],

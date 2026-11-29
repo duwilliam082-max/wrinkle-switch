@@ -31,12 +31,11 @@ BenchResult measure_resolve(LinearMapMemory& memory, u64 iterations) {
     const auto elapsed = platform::steady_nanoseconds() - start;
 
     result.ops = hits;
-    result.ns_per_op = hits == 0 ? 0.0
-                                 : static_cast<double>(elapsed) / static_cast<double>(hits);
+    result.ns_per_op = hits == 0 ? 0.0 : static_cast<double>(elapsed) / static_cast<double>(hits);
     return result;
 }
 
-}  // namespace
+} // namespace
 
 int main() {
     constexpr u64 kIterations = 5'000'000;
@@ -53,7 +52,7 @@ int main() {
     // 预算阈值按构建类型由 CMake 注入：Debug（含 ASan/TSan）慢一个量级，
     // Release/RelWithDebInfo 保持严格阈值。见 bench/CMakeLists.txt。
 #ifndef WRINKLE_MEMORY_BENCH_BUDGET_NS
-#define WRINKLE_MEMORY_BENCH_BUDGET_NS 3.0   // 直接编译时的保守默认值
+#define WRINKLE_MEMORY_BENCH_BUDGET_NS 3.0 // 直接编译时的保守默认值
 #endif
     constexpr double kCurrentBudgetNs = WRINKLE_MEMORY_BENCH_BUDGET_NS;
     if (result.ns_per_op > kCurrentBudgetNs) {
