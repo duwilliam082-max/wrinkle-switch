@@ -274,12 +274,17 @@ target_link_libraries(wrinkle_loader PUBLIC wrinkle_core_interface wrinkle_platf
 
 # ---------------------------------------------------------------- 示例：可运行的 headless smoke 应用
 if(WRINKLE_BUILD_TOOLS)
-    add_executable(wrinkle_smoke src/app/main.cpp)
-    target_include_directories(wrinkle_smoke PRIVATE
+    # P2-1：场景实现独立成库，app 薄驱动与集成测试共用同一份场景代码。
+    add_library(wrinkle_smoke_scenarios STATIC src/app/smoke_scenarios.cpp)
+    target_include_directories(wrinkle_smoke_scenarios PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
-    target_link_libraries(wrinkle_smoke PRIVATE wrinkle_core_interface wrinkle_platform wrinkle_log wrinkle_cpu
-            wrinkle_kernel wrinkle_hle wrinkle_gpu wrinkle_render_sw wrinkle_shader wrinkle_warnings)
+    target_link_libraries(wrinkle_smoke_scenarios PUBLIC wrinkle_core_interface wrinkle_platform
+            wrinkle_log wrinkle_cpu wrinkle_kernel wrinkle_hle wrinkle_gpu wrinkle_render_sw
+            wrinkle_shader wrinkle_warnings)
+
+    add_executable(wrinkle_smoke src/app/main.cpp)
+    target_link_libraries(wrinkle_smoke PRIVATE wrinkle_smoke_scenarios)
 
     # M2.5 轨迹 Differ CLI：比对两份 trace 文件，报首次分叉点。
     add_executable(wrinkle_trace_diff tools/trace_diff/main.cpp)

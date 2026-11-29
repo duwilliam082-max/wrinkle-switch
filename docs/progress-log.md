@@ -413,6 +413,15 @@
 - **验证**：四关键词命中（M3/M2.5/Loader/覆盖率均 ≥1）、索引 9 行；`dev-check --with-vulkan` ALL PASS；合规 0 FAIL。
 - **文档同步**：清单 §0.2/§3/§7/§11.11 与 brain 副本；新增 `docs/adr/README.md`。
 
+## 近期变更（2026-11-28 · 第 8 刀 P2-1：main 瘦身与集成测试，零资产）
+
+- **触发**：用户「继续」——§7 最后一刀，前七刀全绿。
+- **抽取**：`main.cpp` **975→14 行**；场景原样搬到 `src/app/smoke_scenarios.cpp`（`SmokeResult` + `run_all_scenarios()` + `print_smoke_summary()`），59 处 `return 1` 改 `unexpected`；摘要格式逐字不变。
+- **接线**：场景独立静态库 `wrinkle_smoke_scenarios`，app 与集成测试共用；新增 `tests/integration/test_smoke_scenarios.cpp`（`check.hpp` 断言九黄金哈希 + sum/backend/trace），`add_test` → **ctest 5→6**。
+- **负向验证**：篡改首帧黄金值末位 → 重新构建后 ctest 退出 8（失败），恢复后退出 0。首次脚本因 PATH 问题在恢复前崩溃并污染断言文件，发现后立即恢复并改用 try/finally 重做（诚实记录）。
+- **锚点/全量**：九锚点逐位不变且双跑一致；`dev-check --with-vulkan` ALL PASS；覆盖率 3602/4201 = 85.74%；合规 0 FAIL；构建 0 警告。
+- **诚实边界**：S2（CI 真实 PR）与 W5 七项许可仍需外部输入；§7 八刀至此全部完成。
+
 ## 历史变更（2026-10-22）
 
 - **代码微调（18:14–18:24）**：`aarch64_interpreter.cpp` 补 `CBZ/CBNZ`、RET/BR/BLR、NOP、LDR/STR；`bench_cpu.cpp`/`CMakePresets.json`/`bench/CMakeLists.txt` 收尾。

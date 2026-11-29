@@ -79,7 +79,7 @@
 | **P1-8** | FetchContent 固定 commit 的联网/供应链/LICENSE 版本耦合 | DEP | P1 | 构建确定性 / 合规 | 离线或上游历史重写时启用 `vulkan` preset | CI/工具链 | **已关闭**（本机实测三分支；CI 上 vulkan 矩阵属 P1-9） | 0.3 刀 | §3、§11（新增） |
 | **P1-9** | `vulkan` preset 与 coverage/asan/cxx23 组合未验证；CI 无 GPU/loader | DEP | P1 | 矩阵覆盖 | 原：组合从未构建验证；**2026-11-17 本机三项实测 + CI vulkan-compile job 落地** | CI/工具链 | **已关闭**（本机实测；CI 运行未验证，asan 插桩仅 CI） | 0.3 刀 | §3、§11（新增） |
 | **P1-10** | `vkCreateDevice` 驱动级崩溃为进程级失败，`initialize()` 无法捕获 | EXC/DEP | P1 | 可用性 / 降级 | 2026-11-08 本机 `0xC00000FD` 已实际发生 | GPU/RHI | **已关闭**（前置探测落地+正向实测；崩溃本身不可捕获已文档化，进程隔离留 M-A2 后评估） | 0.5 刀 | §3、§11（新增） |
-| P2-1 | `main.cpp` 908 行承担集成验证（不受测试框架约束） | ARCH | P2 | 可维护性 | 九帧场景断言不在 ctest 内 | GPU/RHI | 未开始 | 1 刀 | §4 |
+| P2-1 | `main.cpp` 908 行承担集成验证（不受测试框架约束） | ARCH | P2 | 可维护性 | 原：九帧断言不在 ctest 内；**2026-11-28 抽出场景库 + 集成用例** | GPU/RHI | **已关闭**（main 14 行、ctest 5→6） | 1 刀 | §4、§11 |
 | P2-2 | README 严重漂移 | DOC | P2 | 认知 | 原：M3/M2.5/Loader/覆盖率 均 0 命中；**2026-11-28 已补当前状态** | 文档/合规 | **已关闭**（四关键词命中、数字引用生成物） | 0.2 刀 | §4、§11 |
 | P2-3 | ADR 0001–0006 缺号 | DOC | P2 | 决策可追溯 | 原：仅 0007/0008；**2026-11-28 索引落地并推断缺号** | 文档/合规 | **已关闭**（未虚构 0001–0006 正文） | 0.2 刀 | §4、§11 |
 | P2-4 | `width * 4u` u32 溢出（3 处） | BND/CORR | P2 | 边界 | 原：`width=0x40000000` 时乘积回绕为 0；**2026-11-17 三处已改 u64** | GPU/RHI | **已关闭**（4 条用例 + 锚点不变） | 0.2 刀 | §4、§11 |
@@ -372,7 +372,7 @@ cmake --build --preset dev; ctest --preset dev | Out-File .\build\ctest-before.t
 
 ### P2-1 抽出 `tests/integration/`，给 `main.cpp` 瘦身
 
-`ARCH` · `P2` · `未开始` · `GPU/RHI` · `1 刀`
+`ARCH` · `P2` · **已关闭（2026-11-28）** · `GPU/RHI` · `1 刀`
 
 - **背景**：本轮实测 `src/app/main.cpp` **908 行**，承担九帧确定性、多线程、IPC、轨迹等事实上的集成验证，但它是 app，不受 `check.hpp` 与 ctest 约束。
 - **影响范围**：集成场景断言只以「程序退出码 + 打印哈希」形式存在，回归失败可能被误读；`app` 模块行覆盖率 77.59%（405/522）低于整体。
@@ -623,8 +623,8 @@ $env:WRINKLE_VULKAN_DEVICE_TESTS = "1"
 第 7 刀  P2-2 + P2-3   ✅ 2026-11-28 完成（纯文档；缺号结论基于现存文档推断）
          └─ 依赖：无
 
-第 8 刀  P2-1（抽 tests/integration）           ← 最大重构，单独一刀
-         └─ 依赖：前七刀全绿（否则在噪音上重构）
+第 8 刀  P2-1   ✅ 2026-11-28 完成（最大重构，单独一刀）
+         └─ main.cpp 975→14 行；ctest 5→6；九锚点逐位不变 + 负向验证 PASS
 
 随时     P3-1a / P3-1b（须先完成事实核对）
 ```
@@ -907,3 +907,13 @@ $env:WRINKLE_VULKAN_DEVICE_TESTS = "1"
 - **P2-2 README**：保留 2026-10-22 历史段并标注「当时数据」，新增「当前已验证状态（2026-11-28）」——M2.5 轨迹格式 v2、M3 三命令/Vulkan opt-in、Loader 三件、覆盖率 85.75%（3514/4098）与 fixture 74 条；四预设 + 一键验收 + 门禁命令可复制。**数字注明权威来源为生成物**（`coverage-baseline.md` / `cpu-coverage.md` / 本清单 §11），避免硬编码漂移；四关键词实测均命中。
 - **P2-3 ADR 索引**：新增 `docs/adr/README.md` —— 编号策略（四位顺序、不复用、状态枚举草案/已接受/已废弃）、0001–0009 每号解释、可复现核对命令。缺号结论：唯一引用 `project-plan.md:377`「M0 架构定稿（ADR 0001~0005）」，0006 零引用，git 历史仅到基线 `727096c` → **推断 0001–0005 规划过但未归档、0006 编号跳过**；**不补写正文**（不把推断冒充历史决策）。
 - **验证**：四关键词命中、fixture 数字 74、索引 9 行；`dev-check --with-vulkan` ALL PASS；合规 0 FAIL。
+
+### 11.12 第 8 刀 · P2-1（2026-11-28，全部刀次完成）
+
+- **抽取**：`src/app/main.cpp` **975 → 14 行**（薄驱动：调用场景 → 结果 → 摘要打印）；场景实现原样搬到 `src/app/smoke_scenarios.cpp`，导出 `SmokeResult` + `run_all_scenarios()` + `print_smoke_summary()`（`include/app/smoke_scenarios.hpp`）。59 处 `return 1` 统一改为 `std::unexpected(...)`；摘要打印格式逐字不变。
+- **构建接线**：场景独立为静态库 `wrinkle_smoke_scenarios`，app 与集成测试共用同一份场景代码（避免"测试测的不是 app 跑的"）。
+- **集成测试**：新增 `tests/integration/test_smoke_scenarios.cpp`，`check.hpp` 断言九项黄金哈希 + sum=55 + backend + trace 记录；`add_test(NAME wrinkle_integration_tests)` —— **ctest 5 → 6**（dev/vulkan 6/6）。
+- **负向验证**：临时把首帧黄金值末位改 1 → 重新构建后 `ctest -R wrinkle_integration_tests` 退出 8（**必须失败**）；恢复后退出 0。过程中首次脚本因 PATH 问题在恢复前崩溃、污染了断言文件——立即发现并恢复，改用 `try/finally` 重做（诚实记录）。
+- **锚点**：重构后与旧二进制输出逐位一致（九项全部），双跑一致；覆盖率 3602/4201 = 85.74%。
+- **验收对照**：main ≤200 ✅（14）；每个抽出场景至少一条断言 ✅（九哈希 + sum + backend + trace）；ctest 5→6 ✅；负向验证 ✅；锚点不变 ✅。
+- **剩余外部项**：S2（CI 真实 PR）、W5 七项许可仍待用户提供输入；清单 §7 八刀全部完成。

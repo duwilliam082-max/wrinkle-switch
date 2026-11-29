@@ -37,3 +37,14 @@ if(WRINKLE_ENABLE_VULKAN)
 endif()
 
 add_test(NAME wrinkle_unit_tests COMMAND wrinkle_tests)
+
+# P2-1：集成验证（九帧黄金锚点、多线程/IPC/轨迹场景）从 app 输出提升为 ctest 断言。
+add_executable(wrinkle_integration_tests
+        unit/check.hpp
+        integration/test_smoke_scenarios.cpp)
+target_include_directories(wrinkle_integration_tests PRIVATE
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../src>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>)
+target_link_libraries(wrinkle_integration_tests PRIVATE wrinkle_smoke_scenarios wrinkle_warnings)
+add_test(NAME wrinkle_integration_tests COMMAND wrinkle_integration_tests)

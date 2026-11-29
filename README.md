@@ -109,10 +109,10 @@ ctest  --preset dev
 **四预设与一键验收**（Windows + MSYS2 需先把 `C:\msys64\ucrt64\bin` 加入 PATH）：
 
 ```bash
-ctest --preset dev              # 5/5
+ctest --preset dev              # 6/6（含 tests/integration 九锚点）
 ctest --preset cxx23-fallback   # 5/5（C++23 降级路径）
 ctest --preset coverage         # 1/1
-ctest --preset vulkan           # 5/5（设备测试默认 opt-in SKIP）
+ctest --preset vulkan           # 6/6（设备测试默认 opt-in SKIP）
 python scripts/dev-check.py --with-vulkan   # ALL PASS (FAIL=0 WARN=0 SKIP=0)
 python scripts/coverage.py --no-configure --no-build --no-test --min 84
 python scripts/check-arch.py . && python scripts/scan-assets.py .
