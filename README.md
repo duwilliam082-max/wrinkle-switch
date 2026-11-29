@@ -45,11 +45,11 @@ ctest  --preset dev
 
 > Windows + MSYS2/MinGW 工具链提示：将 `C:\msys64\ucrt64\bin` 加入 PATH 后使用上述命令。
 
-### 已验证状态（2026-10-22，本机 GCC 16.1 + CMake 4.3 + Ninja）
+### 历史状态（2026-10-22，本机 GCC 16.1 + CMake 4.3 + Ninja；以下为当时数据，当前状态见下一节）
 
 | 预设 | 结果 |
 |---|---|
-| `dev` | ✅ 配置 → 构建（0 警告）→ 测试 5/5 通过（含 37 条 CPU fixture）→ `wrinkle_smoke` 输出 `sum 1..10 : 55` → 4 个基准均出实测数 |
+| `dev` | ✅ 配置 → 构建（0 警告）→ 测试 5/5 通过（当时 37 条 CPU fixture，**当前 74 条**）→ `wrinkle_smoke` 输出 `sum 1..10 : 55` → 4 个基准均出实测数 |
 | `cxx23-fallback` | ✅ 强制 C++23 仍可配置/构建/测试（降级路径有效） |
 | `asan` / `ubsan` | ⚠️ 本机 MSYS2 UCRT64 GCC 不支持 sanitizer，构建系统自动跳过并告警；Linux/macOS CI 将实际启用 |
 | `release-thinlto` | ✅ 构建 + 测试 5/5 通过 + 冒烟通过（新增同名 test preset） |
@@ -63,7 +63,7 @@ ctest  --preset dev
 - `CpuBackend`：`ICpu` 的真实实现，`run_slice()` 按时间片推进，遇 `SVC` 陷入宿主、遇未实现指令/访存故障返回错误
 - `asm.hpp`：constexpr AArch64 **机器码编码器**，让 fixture / 基准 / 冒烟程序共用同一份位域定义（避免手写十六进制出错）
 - `fixture.hpp` + `fixture.cpp`：声明式指令 fixture 框架（初始寄存器 + 指令序列 + 期望寄存器/PC/NZCV/内存/停止原因）
-- `tests/unit/test_cpu_fixture.cpp`：**37 条 fixture 全部通过**，覆盖搬移、算术、逻辑、标志、分支、调用返回、循环、访存、陷入、停止、未实现指令、访存故障
+- `tests/unit/test_cpu_fixture.cpp`：**当时 37 条 fixture 全部通过（当前 74 条，见 `docs/cpu-coverage.md`）**，覆盖搬移、算术、逻辑、标志、分支、调用返回、循环、访存、陷入、停止、未实现指令、访存故障
 - `src/app/main.cpp`：headless 冒烟应用**真正执行 ARM64 程序**（求 1..10 之和 = 55），不再只是接口连通性检查
 
 **实测性能基线（2026-10-22，作为回归门禁起点）：**
@@ -92,6 +92,39 @@ ctest  --preset dev
 - `tests/`、`bench/` —— 零依赖测试与微基准（后续可平滑迁移到 GoogleTest / Google Benchmark）
 - `scripts/check-licenses.py`、`scripts/scan-assets.py` —— CI 合规门禁
 - CMake Presets：`dev` / `release-thinlto` / `asan` / `ubsan` / `tsan` / **`cxx23-fallback`**（强制验证 C++23 降级路径）
+
+## 当前已验证状态（2026-11-28）
+
+> 以下数字为本机实测快照；**权威口径以生成物为准**，避免硬编码漂移：
+> 行覆盖率与工具链版本见 `docs/coverage-baseline.md`，CPU fixture 编码类覆盖见 `docs/cpu-coverage.md`，
+> 逐刀验收证据见 `docs/remediation-plan.md` §11，审计结论见 `docs/code-audit-2026-11-17.md`。
+
+| 阶段 | 当前状态 |
+|---|---|
+| **M2.5** | Record/Replay + IPC Trace + `wrinkle_trace_diff` 差分框架已落地；轨迹格式 **v2**（Gpu/Frame 用 `seq=`，内核用 `tick=`，一次切换不做双格式，见 `docs/trace-format-v2.md`） |
+| **M3** | GPU 前端（Fermi/Maxwell 命令处理 + Macro 解释器）、软件后端三命令（Clear/Blit/DrawTriangles）、BlockLinear 双布局 blit、Shader ISA 9 条 + IR 解释器、Vulkan 真实 GPU 后端均已实现；`m3 macro value = 0x00000025` 等九项锚点逐位不变 |
+| **Loader** | `key_vault`（prod.keys 解析）/ `firmware_catalog`（NCA/NSP 只读结构扫描）/ `wrinkle_keys` CLI 已落地；密钥与固件**永不入库**，仅从用户数据目录加载（见 `docs/m3-user-assets.md`） |
+| **覆盖率** | 整体行覆盖率 **85.75%（3514/4098）**，`--min 84` 门禁通过；CPU fixture **74 条**全部通过 |
+
+**四预设与一键验收**（Windows + MSYS2 需先把 `C:\msys64\ucrt64\bin` 加入 PATH）：
+
+```bash
+ctest --preset dev              # 5/5
+ctest --preset cxx23-fallback   # 5/5（C++23 降级路径）
+ctest --preset coverage         # 1/1
+ctest --preset vulkan           # 5/5（设备测试默认 opt-in SKIP）
+python scripts/dev-check.py --with-vulkan   # ALL PASS (FAIL=0 WARN=0 SKIP=0)
+python scripts/coverage.py --no-configure --no-build --no-test --min 84
+python scripts/check-arch.py . && python scripts/scan-assets.py .
+python scripts/check-licenses.py docs/deps-license.csv
+```
+
+真实 GPU 设备测试（需本机驱动就绪）：`WRINKLE_VULKAN_DEVICE_TESTS=1 build/vulkan/tests/wrinkle_tests`，
+Clear/Blit/Draw 与软件后端逐位一致；后端能力集合由 `IRenderBackend::supports(Layout)` 协商
+（Vulkan v0 仅 Pitch，BlockLinear 在提交前显式拒绝，见 `docs/adr/0008-vulkan-dependency.md` §12）。
+
+**已知未闭合**：GitHub Actions 端到端负向验证需外部 remote/认证触发（本地等价命令已正负向验证）；
+`deps-license.csv` 中 7 项因缺 cpmfile 具体 URL 仍标「待复核」，详见 ADR 0008 §13。
 
 ## 语言策略
 

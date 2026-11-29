@@ -405,6 +405,14 @@
 - **验证**：dev/vulkan 构建 0 警告；四预设与 opt-in 设备测试全过；九锚点不变；`check-arch` 0 findings；合规 0 FAIL。
 - **诚实边界**：轨迹格式 v1→v2 为不可逆切换，旧归档须按文档转换；S2 仍未触发 CI、W5 7 项仍待外部输入（未虚构）。
 
+## 近期变更（2026-11-28 · 第 7 刀 P2-2 / P2-3：README 与 ADR 索引，零资产）
+
+- **触发**：用户「继续」——按 §7 顺序执行纯文档刀，无外部依赖。
+- **P2-2 README**：历史段标注「当时数据」，新增「当前已验证状态（2026-11-28）」覆盖 M2.5 / M3 / Loader / 覆盖率四关键词；fixture 更正为 74 条；补四预设、一键验收与门禁命令；数字注明权威来源为生成物（coverage-baseline / cpu-coverage / 清单 §11），避免硬编码漂移。
+- **P2-3 ADR 索引**：新增 `docs/adr/README.md`（编号策略、状态枚举、0001–0009 每号解释、核对命令）。0001–0006 缺号结论：唯一引用 `project-plan.md:377`、0006 零引用、git 历史仅到基线 → 推断「规划未归档 / 编号跳过」，**不补写正文、不虚构历史决策**。
+- **验证**：四关键词命中（M3/M2.5/Loader/覆盖率均 ≥1）、索引 9 行；`dev-check --with-vulkan` ALL PASS；合规 0 FAIL。
+- **文档同步**：清单 §0.2/§3/§7/§11.11 与 brain 副本；新增 `docs/adr/README.md`。
+
 ## 历史变更（2026-10-22）
 
 - **代码微调（18:14–18:24）**：`aarch64_interpreter.cpp` 补 `CBZ/CBNZ`、RET/BR/BLR、NOP、LDR/STR；`bench_cpu.cpp`/`CMakePresets.json`/`bench/CMakeLists.txt` 收尾。
